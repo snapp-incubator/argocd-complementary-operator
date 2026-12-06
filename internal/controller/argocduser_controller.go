@@ -24,7 +24,7 @@ import (
 	"strings"
 	"sync"
 
-	argov1alpha1 "github.com/argoproj/argo-cd/v2/pkg/apis/application/v1alpha1"
+	argov1alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	"golang.org/x/crypto/bcrypt"
 
 	userv1 "github.com/openshift/api/user/v1"
@@ -38,7 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
-	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/tools/events"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -54,7 +54,7 @@ var gvk = userv1.GroupVersion.WithKind("Group")
 type ArgocdUserReconciler struct {
 	client.Client
 	Scheme            *runtime.Scheme
-	Recorder          record.EventRecorder
+	Recorder          events.EventRecorder
 	mu                sync.Mutex
 	GroupCRDInstalled bool
 	// GroupMembershipAuthoritative is the cluster-wide default for whether the
@@ -66,13 +66,17 @@ type ArgocdUserReconciler struct {
 	GroupMembershipAuthoritative bool
 }
 
+// groupMembersEventAction is the action of every Event the reconciler records:
+// all of them report on the members of an OpenShift Group.
+const groupMembersEventAction = "SyncGroupMembers"
+
 // eventf records an Event on the ArgocdUser, tolerating a nil recorder so the
 // reconciler stays usable when constructed directly (as the tests do).
 func (r *ArgocdUserReconciler) eventf(argocduser *argocduserv1alpha1.ArgocdUser, eventType, reason, messageFmt string, args ...interface{}) {
 	if r.Recorder == nil {
 		return
 	}
-	r.Recorder.Eventf(argocduser, eventType, reason, messageFmt, args...)
+	r.Recorder.Eventf(argocduser, nil, eventType, reason, groupMembersEventAction, messageFmt, args...)
 }
 
 //+kubebuilder:rbac:groups=argocd.snappcloud.io,resources=argocdusers,verbs=get;list;watch;create;update;patch;delete
@@ -83,6 +87,7 @@ func (r *ArgocdUserReconciler) eventf(argocduser *argocduserv1alpha1.ArgocdUser,
 // namespace — hence the cluster-wide grant rather than one scoped to the
 // operator's own namespace.
 //+kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+//+kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 //+kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=user.openshift.io,resources=groups,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,verbs=get;list;watch;create;update;patch;delete
@@ -808,7 +813,7 @@ func (r *ArgocdUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.GroupCRDInstalled = isCRDInstalled(mgr.GetConfig(), gvk)
 	r.GroupMembershipAuthoritative = groupMembershipAuthoritative()
 	if r.Recorder == nil {
-		r.Recorder = mgr.GetEventRecorderFor("argocduser-controller")
+		r.Recorder = mgr.GetEventRecorder("argocduser-controller")
 	}
 	mgr.GetLogger().Info("Group membership mode resolved",
 		"authoritative", r.GroupMembershipAuthoritative, "env", groupMembershipAuthoritativeEnv)

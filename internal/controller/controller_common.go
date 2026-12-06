@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	argov1alpha1 "github.com/argoproj/argo-cd/v2/pkg/apis/application/v1alpha1"
+	argov1alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	argocduserv1alpha1 "github.com/snapp-incubator/argocd-complementary-operator/api/v1alpha1"
 	"github.com/snapp-incubator/argocd-complementary-operator/pkg/nameset"
 
@@ -202,9 +202,10 @@ func clusterAdminTeams() []string {
 }
 
 // appProjectGVK is used to read and patch AppProject cluster resource rules
-// untyped. The vendored Argo CD v2 types model a rule as metav1.GroupKind, with
-// no `name`, so a typed read-modify-write would drop a rule's name glob and
-// widen it to every resource of that kind.
+// untyped. Argo CD v2 types modelled a rule as metav1.GroupKind, with no
+// `name`, so a typed read-modify-write dropped a rule's name glob and widened
+// it to every resource of that kind. The untyped patch keeps every field of a
+// rule, also a field that the Go types of the imported Argo CD do not know.
 var appProjectGVK = schema.GroupVersionKind{Group: "argoproj.io", Version: "v1alpha1", Kind: "AppProject"}
 
 // desiredClusterResourceWhitelist returns the AppProject clusterResourceWhitelist
@@ -246,7 +247,7 @@ func createAppProj(team string) *argov1alpha1.AppProject {
 	// Get cluster scoped teams
 	team_list := clusterAdminTeams()
 
-	includeAllGroupKind := []metav1.GroupKind{
+	includeAllGroupKind := []argov1alpha1.ClusterResourceRestrictionItem{
 		{
 			Group: "*",
 			Kind:  "*",
