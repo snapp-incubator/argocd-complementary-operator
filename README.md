@@ -216,6 +216,16 @@ When an `ArgocdUser` is deleted, the operator automatically cleans up:
 | `USER_ARGOCD_NAMESPACE` | Namespace holding the managed AppProjects and the argocd static-user ConfigMap/Secret. Also scopes the manager's Secret/ConfigMap informer caches. Defaults to `user-argocd`. |
 | `GROUP_MEMBERSHIP_AUTHORITATIVE` | Cluster-wide default for whether the `ArgocdUser` spec is the sole source of truth for its OpenShift Groups: prunes undeclared members and deletes the Groups on cleanup. Defaults to `false`, which merges membership and only reports drift. Overridable per project with the `argocd.snappcloud.io/authoritative-groups` annotation. See [Group membership](#group-membership). |
 
+### Leader election
+
+The manager runs with `--leader-elect`. Its timing uses OpenShift's defaults, so a leader survives an API server that does not answer for up to a minute; the controller-runtime defaults gave up after one renewal that hung for ten seconds and restarted the pod. A rollout hands the lease over at once, because the manager releases it when it stops.
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--leader-elect-lease-duration` | `137s` | How long a candidate waits before it takes over a lease that was not renewed |
+| `--leader-elect-renew-deadline` | `107s` | How long the leader keeps trying to renew its lease before it gives up and exits |
+| `--leader-elect-retry-period` | `26s` | How long the leader election clients wait between two attempts |
+
 ## Instructions
 
 ### Development

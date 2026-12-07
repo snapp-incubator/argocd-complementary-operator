@@ -20,6 +20,7 @@ package main
 import (
 	"flag"
 	"os"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -61,16 +62,22 @@ func init() {
 
 func main() {
 	var (
-		metricsAddr          string
-		enableLeaderElection bool
-		probeAddr            string
+		metricsAddr string
+		probeAddr   string
+		election    leaderElection
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
-	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
+	flag.BoolVar(&election.enabled, "leader-elect", false,
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
+	flag.DurationVar(&election.leaseDuration, "leader-elect-lease-duration", defaultLeaseDuration,
+		"How long a candidate waits before it takes over a lease that was not renewed.")
+	flag.DurationVar(&election.renewDeadline, "leader-elect-renew-deadline", defaultRenewDeadline,
+		"How long the leader keeps trying to renew its lease before it gives up and exits.")
+	flag.DurationVar(&election.retryPeriod, "leader-elect-retry-period", defaultRetryPeriod,
+		"How long the leader election clients wait between two attempts.")
 
 	opts := zap.Options{
 		Development: true,
@@ -80,7 +87,7 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), managerOptions(probeAddr, enableLeaderElection))
+	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), managerOptions(probeAddr, election))
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
@@ -111,13 +118,37 @@ func main() {
 	}
 }
 
+// The leader election defaults are OpenShift's (library-go): the leader
+// survives an API server that does not answer for up to a minute. With the
+// controller-runtime defaults (15s, 10s, 2s) one renewal that hung for ten
+// seconds on a slow API server ended the leadership and restarted the pod.
+const (
+	defaultLeaseDuration = 137 * time.Second
+	defaultRenewDeadline = 107 * time.Second
+	defaultRetryPeriod   = 26 * time.Second
+)
+
+// leaderElection holds the leader election flags of the manager.
+type leaderElection struct {
+	enabled       bool
+	leaseDuration time.Duration
+	renewDeadline time.Duration
+	retryPeriod   time.Duration
+}
+
 // managerOptions returns the options of the controller manager.
-func managerOptions(probeAddr string, enableLeaderElection bool) ctrl.Options {
+func managerOptions(probeAddr string, election leaderElection) ctrl.Options {
 	return ctrl.Options{
 		Scheme:                 scheme,
 		HealthProbeBindAddress: probeAddr,
-		LeaderElection:         enableLeaderElection,
+		LeaderElection:         election.enabled,
 		LeaderElectionID:       "e9600511.snappcloud.io",
+		LeaseDuration:          &election.leaseDuration,
+		RenewDeadline:          &election.renewDeadline,
+		RetryPeriod:            &election.retryPeriod,
+		// main exits as soon as the manager stops, so the lease can be given
+		// up at once; a new pod then does not wait LeaseDuration in a rollout.
+		LeaderElectionReleaseOnCancel: true,
 		// Scope the Secret/ConfigMap informer caches to the user-argocd
 		// namespace. The operator only ever reads the argocd static-user
 		// ConfigMap and Secret there, but the default cache would watch every
