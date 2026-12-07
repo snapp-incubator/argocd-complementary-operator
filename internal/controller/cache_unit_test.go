@@ -1,7 +1,7 @@
 package controller
 
 import (
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 
@@ -39,7 +39,7 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 		cache.JoinProject("ns-c", "proj-1")
 
 		namespaces := cache.GetNamespaces("proj-1")
-		sort.Strings(namespaces)
+		slices.Sort(namespaces)
 		if len(namespaces) != 3 {
 			t.Fatalf("expected 3 namespaces, got %d", len(namespaces))
 		}
@@ -57,7 +57,7 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 		cache.JoinProject("ns-a", "proj-2")
 
 		projects := cache.GetProjects("ns-a")
-		sort.Strings(projects)
+		slices.Sort(projects)
 		if len(projects) != 2 {
 			t.Fatalf("expected 2 projects, got %d", len(projects))
 		}
@@ -153,7 +153,7 @@ func TestSafeNsCache_TrustSource(t *testing.T) {
 		cache.TrustSource("source-ns-2", "proj-1")
 
 		sources := cache.GetSources("proj-1")
-		sort.Strings(sources)
+		slices.Sort(sources)
 		if len(sources) != 2 {
 			t.Fatalf("expected 2 sources, got %d", len(sources))
 		}

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -33,7 +34,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -72,7 +72,7 @@ const groupMembersEventAction = "SyncGroupMembers"
 
 // eventf records an Event on the ArgocdUser, tolerating a nil recorder so the
 // reconciler stays usable when constructed directly (as the tests do).
-func (r *ArgocdUserReconciler) eventf(argocduser *argocduserv1alpha1.ArgocdUser, eventType, reason, messageFmt string, args ...interface{}) {
+func (r *ArgocdUserReconciler) eventf(argocduser *argocduserv1alpha1.ArgocdUser, eventType, reason, messageFmt string, args ...any) {
 	if r.Recorder == nil {
 		return
 	}
@@ -178,9 +178,7 @@ func (r *ArgocdUserReconciler) reconcileClusterRole(ctx context.Context, argocdu
 	// TODO: Update to use specific label with the corresponding `Argocduser` name, for watching and tracking
 	// Define the desired ClusterRole
 	desiredClusterRole := &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: clusterRoleName,
-		},
+		Name: clusterRoleName,
 		Rules: []rbacv1.PolicyRule{
 			{
 				APIGroups:     []string{"argocd.snappcloud.io"},
@@ -257,9 +255,7 @@ func (r *ArgocdUserReconciler) reconcileClusterRoleBinding(ctx context.Context, 
 
 	// Define the desired ClusterRoleBinding
 	desiredClusterRoleBinding := &rbacv1.ClusterRoleBinding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: clusterRoleBindingName,
-		},
+		Name: clusterRoleBindingName,
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: "rbac.authorization.k8s.io",
 			Kind:     "ClusterRole",
@@ -410,7 +406,7 @@ func (r *ArgocdUserReconciler) reconcileAppProject(ctx context.Context, argocdus
 	// Then check with reflect.DeepEqual
 	if !bothEmpty && !reflect.DeepEqual(found.Spec.SourceRepos, desiredAppProject.Spec.SourceRepos) {
 		logger.Info("Updating AppProject SourceRepos", "AppProject", appProjectName,
-			"existingCount", len(desiredAppProject.Spec.SourceRepos), "newCount", len(desiredAppProject.Spec.SourceRepos))
+			"existingCount", len(found.Spec.SourceRepos), "newCount", len(desiredAppProject.Spec.SourceRepos))
 		found.Spec.SourceRepos = desiredAppProject.Spec.SourceRepos
 		needsUpdate = true
 	}
@@ -461,8 +457,8 @@ func (r *ArgocdUserReconciler) reconcileClusterResources(ctx context.Context, ar
 		return nil
 	}
 
-	patch, err := json.Marshal(map[string]interface{}{
-		"spec": map[string]interface{}{
+	patch, err := json.Marshal(map[string]any{
+		"spec": map[string]any{
 			"clusterResourceWhitelist": desired,
 			"clusterResourceBlacklist": nil,
 		},
@@ -609,8 +605,8 @@ func (r *ArgocdUserReconciler) ReconcileArgoUsersGroup(ctx context.Context, argo
 	if err != nil {
 		if errors.IsNotFound(err) {
 			desiredGroup := &userv1.Group{
-				ObjectMeta: metav1.ObjectMeta{Name: groupName},
-				Users:      argoUsers,
+				Name:  groupName,
+				Users: argoUsers,
 			}
 			logger.Info("Creating the group", "Group", groupName)
 			if err = r.Create(ctx, desiredGroup); err != nil {
@@ -647,9 +643,9 @@ func (r *ArgocdUserReconciler) ReconcileArgoUsersGroup(ctx context.Context, argo
 		}
 	}
 
-	// Only update if the users changed
-	bothEmpty := (len(group.Users) == 0 && len(desiredUsers) == 0)
-	if !bothEmpty && !reflect.DeepEqual(group.Users, desiredUsers) {
+	// Only update if the users changed. group.Users is userv1.OptionalNames, so
+	// reflect.DeepEqual against a []string is never true; compare the elements.
+	if !slices.Equal([]string(group.Users), desiredUsers) {
 		logger.Info("Updating group users", "Group", groupName, "existingCount", len(group.Users), "newCount", len(desiredUsers))
 		logger.Info("Users differ", "existing", group.Users, "desired", desiredUsers)
 		group.Users = desiredUsers
@@ -715,7 +711,7 @@ func (r *ArgocdUserReconciler) deleteGroups(ctx context.Context, argocduser *arg
 
 	for _, roleName := range groupRoles {
 		groupName := name + "-" + roleName
-		group := &userv1.Group{ObjectMeta: metav1.ObjectMeta{Name: groupName}}
+		group := &userv1.Group{Name: groupName}
 		if err := r.Delete(ctx, group); err != nil {
 			if errors.IsNotFound(err) {
 				continue
@@ -835,9 +831,7 @@ func (r *ArgocdUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				requests := make([]reconcile.Request, len(argocdUserList.Items))
 				for i, item := range argocdUserList.Items {
 					requests[i] = reconcile.Request{
-						NamespacedName: types.NamespacedName{
-							Name: item.Name,
-						},
+						Name: item.Name,
 					}
 				}
 				return requests
@@ -856,9 +850,7 @@ func (r *ArgocdUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				requests := make([]reconcile.Request, len(argocdUserList.Items))
 				for i, item := range argocdUserList.Items {
 					requests[i] = reconcile.Request{
-						NamespacedName: types.NamespacedName{
-							Name: item.Name,
-						},
+						Name: item.Name,
 					}
 				}
 				return requests
@@ -885,7 +877,7 @@ func (r *ArgocdUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 				// Reconcile the corresponding ArgocdUser
 				return []reconcile.Request{{
-					NamespacedName: types.NamespacedName{Name: appProjName},
+					Name: appProjName,
 				}}
 			}),
 		)
@@ -903,12 +895,12 @@ func (r *ArgocdUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 				// Extract ArgocdUser name from Group name
 				var argocduserName string
-				if strings.HasSuffix(groupName, "-admin") {
-					argocduserName = strings.TrimSuffix(groupName, "-admin")
-				} else if strings.HasSuffix(groupName, "-view") {
-					argocduserName = strings.TrimSuffix(groupName, "-view")
-				} else if strings.HasSuffix(groupName, "-sync") {
-					argocduserName = strings.TrimSuffix(groupName, "-sync")
+				if before, ok := strings.CutSuffix(groupName, "-admin"); ok {
+					argocduserName = before
+				} else if before, ok := strings.CutSuffix(groupName, "-view"); ok {
+					argocduserName = before
+				} else if before, ok := strings.CutSuffix(groupName, "-sync"); ok {
+					argocduserName = before
 				} else {
 					// Not a Group we manage
 					return nil
@@ -916,9 +908,7 @@ func (r *ArgocdUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 				// Reconcile the corresponding ArgocdUser
 				return []reconcile.Request{{
-					NamespacedName: types.NamespacedName{
-						Name: argocduserName,
-					},
+					Name: argocduserName,
 				}}
 			}),
 		)

@@ -23,7 +23,6 @@ import (
 	argocduserv1alpha1 "github.com/snapp-incubator/argocd-complementary-operator/api/v1alpha1"
 	"github.com/snapp-incubator/argocd-complementary-operator/internal/controller"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
@@ -48,12 +47,10 @@ var _ = Describe("Namespace controller", func() {
 			By("Creating test namespace with non-exists appProject label")
 			// create test namespace with test-team label.
 			testNS := &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: testNSName,
-					Labels: map[string]string{
-						controller.ProjectsLabel: nonExistAuName,
-						controller.SourceLabel:   nonExistAuName,
-					},
+				Name: testNSName,
+				Labels: map[string]string{
+					controller.ProjectsLabel: nonExistAuName,
+					controller.SourceLabel:   nonExistAuName,
 				},
 			}
 			Expect(k8sClient.Create(ctx, testNS)).Should(Succeed())
@@ -102,10 +99,8 @@ var _ = Describe("Namespace controller", func() {
 			By("Adding test-ns namespace to test-au's destinations")
 			// update test namespace with test-au label.
 			testNS := &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:   testNSName,
-					Labels: map[string]string{controller.ProjectsLabel: nsTestAuName},
-				},
+				Name:   testNSName,
+				Labels: map[string]string{controller.ProjectsLabel: nsTestAuName},
 			}
 			Expect(k8sClient.Update(ctx, testNS)).Should(Succeed())
 
@@ -129,9 +124,7 @@ var _ = Describe("Namespace controller", func() {
 			By("Removeing the old namespace from old appproject and add it to the new one")
 			// Create cloudy-au argocduser
 			cloudyAu := &argocduserv1alpha1.ArgocdUser{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: nsCloudyAuName,
-				},
+				Name: nsCloudyAuName,
 			}
 			Expect(k8sClient.Create(ctx, cloudyAu)).Should(Succeed())
 			lookup := types.NamespacedName{Name: nsCloudyAuName}
@@ -150,10 +143,8 @@ var _ = Describe("Namespace controller", func() {
 
 			// update test namespace with cloudy-au label.
 			testNS = &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:   testNSName,
-					Labels: map[string]string{controller.ProjectsLabel: nsCloudyAuName},
-				},
+				Name:   testNSName,
+				Labels: map[string]string{controller.ProjectsLabel: nsCloudyAuName},
 			}
 			Expect(k8sClient.Update(ctx, testNS)).Should(Succeed())
 
@@ -180,10 +171,8 @@ var _ = Describe("Namespace controller", func() {
 
 			// update test namespace with cloudy-au and test-au label.
 			testNS = &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:   testNSName,
-					Labels: map[string]string{controller.ProjectsLabel: nsTestAuName + "." + nsCloudyAuName},
-				},
+				Name:   testNSName,
+				Labels: map[string]string{controller.ProjectsLabel: nsTestAuName + "." + nsCloudyAuName},
 			}
 			Expect(k8sClient.Update(ctx, testNS)).Should(Succeed())
 

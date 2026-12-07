@@ -846,9 +846,9 @@ func TestDesiredClusterResourceWhitelist(t *testing.T) {
 			crdRule,
 			{Group: "", Kind: "Namespace"},
 		})
-		want := []interface{}{
-			map[string]interface{}{"group": "apiextensions.k8s.io", "kind": "CustomResourceDefinition", "name": "*.example.io"},
-			map[string]interface{}{"group": "", "kind": "Namespace"},
+		want := []any{
+			map[string]any{"group": "apiextensions.k8s.io", "kind": "CustomResourceDefinition", "name": "*.example.io"},
+			map[string]any{"group": "", "kind": "Namespace"},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("expected %v, got %v", want, got)

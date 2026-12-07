@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -25,7 +26,6 @@ import (
 
 	argov1alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	"github.com/go-logr/logr"
-	"github.com/hashicorp/go-multierror"
 	"github.com/snapp-incubator/argocd-complementary-operator/pkg/nameset"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -298,7 +298,7 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		NamespaceCache.JoinProject(req.Name, t)
 	}
 
-	var reconciliationErrors *multierror.Error
+	var reconciliationErrors []error
 
 	logger.Info("reconciling (by adding) projects/teams", "len", projectsToAdd.Len())
 
@@ -307,7 +307,7 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 		if err := r.reconcileAppProject(ctx, logger, t); err != nil {
 			logger.Error(err, "error while reconciling project", "name", t)
-			reconciliationErrors = multierror.Append(reconciliationErrors, err)
+			reconciliationErrors = append(reconciliationErrors, err)
 		}
 	}
 
@@ -318,11 +318,11 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 		if err := r.reconcileAppProject(ctx, logger, t); err != nil {
 			logger.Error(err, "error while reconciling project", "name", t)
-			reconciliationErrors = multierror.Append(reconciliationErrors, err)
+			reconciliationErrors = append(reconciliationErrors, err)
 		}
 	}
 
-	return ctrl.Result{}, reconciliationErrors.ErrorOrNil()
+	return ctrl.Result{}, stderrors.Join(reconciliationErrors...)
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -396,7 +396,7 @@ func labelToProjects(l string) nameset.Nameset[string] {
 		return result
 	}
 
-	for _, s := range strings.Split(l, ".") {
+	for s := range strings.SplitSeq(l, ".") {
 		if s != "" {
 			result.Add(s)
 		}

@@ -19,13 +19,13 @@ func getAppProjectUntyped(g Gomega, name string) *unstructured.Unstructured {
 	return proj
 }
 
-func clusterRules(g Gomega, proj *unstructured.Unstructured, field string) ([]interface{}, bool) {
+func clusterRules(g Gomega, proj *unstructured.Unstructured, field string) ([]any, bool) {
 	rules, found, err := unstructured.NestedSlice(proj.Object, "spec", field)
 	g.Expect(err).NotTo(HaveOccurred())
 	return rules, found
 }
 
-var crdRule = map[string]interface{}{
+var crdRule = map[string]any{
 	"group": "apiextensions.k8s.io",
 	"kind":  "CustomResourceDefinition",
 	"name":  "*.example.io",
@@ -48,7 +48,7 @@ var _ = Describe("AppProject cluster resource rules", func() {
 			Eventually(func(g Gomega) {
 				proj := getAppProjectUntyped(g, name)
 				whitelist, _ := clusterRules(g, proj, "clusterResourceWhitelist")
-				g.Expect(whitelist).To(Equal([]interface{}{crdRule}))
+				g.Expect(whitelist).To(Equal([]any{crdRule}))
 				_, hasBlacklist := clusterRules(g, proj, "clusterResourceBlacklist")
 				g.Expect(hasBlacklist).To(BeFalse())
 			}, timeout, interval).Should(Succeed())
@@ -68,7 +68,7 @@ var _ = Describe("AppProject cluster resource rules", func() {
 			Eventually(func(g Gomega) {
 				proj := getAppProjectUntyped(g, name)
 				blacklist, _ := clusterRules(g, proj, "clusterResourceBlacklist")
-				g.Expect(blacklist).To(Equal([]interface{}{map[string]interface{}{"group": "*", "kind": "*"}}))
+				g.Expect(blacklist).To(Equal([]any{map[string]any{"group": "*", "kind": "*"}}))
 			}, timeout, interval).Should(Succeed())
 		})
 
@@ -96,7 +96,7 @@ var _ = Describe("AppProject cluster resource rules", func() {
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(roles).To(HaveLen(3))
 				whitelist, _ := clusterRules(g, proj, "clusterResourceWhitelist")
-				g.Expect(whitelist).To(Equal([]interface{}{crdRule}))
+				g.Expect(whitelist).To(Equal([]any{crdRule}))
 			}, timeout, interval).Should(Succeed())
 		})
 	})

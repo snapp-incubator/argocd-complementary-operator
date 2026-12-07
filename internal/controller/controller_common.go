@@ -173,12 +173,7 @@ func isCRDInstalled(cfg *rest.Config, gvk schema.GroupVersionKind) bool {
 }
 
 func isTeamClusterAdmin(team string, clusterAdminList []string) bool {
-	for _, tm := range clusterAdminList {
-		if team == tm {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(clusterAdminList, team)
 }
 
 // splitNonEmpty splits s by sep and drops empty, whitespace-only items.
@@ -187,7 +182,7 @@ func splitNonEmpty(s, sep string) []string {
 		return nil
 	}
 	var result []string
-	for _, item := range strings.Split(s, sep) {
+	for item := range strings.SplitSeq(s, sep) {
 		if trimmed := strings.TrimSpace(item); trimmed != "" {
 			result = append(result, trimmed)
 		}
@@ -212,13 +207,13 @@ var appProjectGVK = schema.GroupVersionKind{Group: "argoproj.io", Version: "v1al
 // that an ArgocdUser asks for, in the AppProject's JSON shape. It returns nil
 // when the operator must leave the cluster resource rules alone: the ArgocdUser
 // sets no rules, or the team is in CLUSTER_ADMIN_TEAMS and already has */*.
-func desiredClusterResourceWhitelist(team string, rules []argocduserv1alpha1.ClusterResource) []interface{} {
+func desiredClusterResourceWhitelist(team string, rules []argocduserv1alpha1.ClusterResource) []any {
 	if len(rules) == 0 || isTeamClusterAdmin(team, clusterAdminTeams()) {
 		return nil
 	}
-	whitelist := make([]interface{}, 0, len(rules))
+	whitelist := make([]any, 0, len(rules))
 	for _, rule := range rules {
-		item := map[string]interface{}{"group": rule.Group, "kind": rule.Kind}
+		item := map[string]any{"group": rule.Group, "kind": rule.Kind}
 		if rule.Name != "" {
 			item["name"] = rule.Name
 		}
@@ -256,10 +251,8 @@ func createAppProj(team string) *argov1alpha1.AppProject {
 
 	// TODO: Update to use labels instead of extracting name
 	appProj := &argov1alpha1.AppProject{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      team,
-			Namespace: UserArgocdNS,
-		},
+		Name:      team,
+		Namespace: UserArgocdNS,
 		Spec: argov1alpha1.AppProjectSpec{
 			SourceRepos:      repo_list,
 			Destinations:     destinations,

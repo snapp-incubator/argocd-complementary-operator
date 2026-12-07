@@ -30,7 +30,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -144,9 +143,7 @@ var _ = BeforeSuite(func() {
 	// Create user-argocd namespace
 	By("Creating user-argocd NS")
 	argoNs := &corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: argocdAppsNs,
-		},
+		Name: argocdAppsNs,
 	}
 	Expect(k8sClient.Create(ctx, argoNs)).Should(Succeed())
 	argoNsLookup := types.NamespacedName{Name: argocdAppsNs}
@@ -155,10 +152,8 @@ var _ = BeforeSuite(func() {
 	// Create argocd-cm ConfigMap
 	By("Creating argocd-cm ConfigMap")
 	argocdCM := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      testArgocdCM,
-			Namespace: argocdAppsNs,
-		},
+		Name:      testArgocdCM,
+		Namespace: argocdAppsNs,
 		Data: map[string]string{
 			"initial.key": "initial-value",
 		},
@@ -170,10 +165,8 @@ var _ = BeforeSuite(func() {
 	// Create argocd-secret Secret
 	By("Creating argocd-secret Secret")
 	argocdSecret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      testArgocdSecret,
-			Namespace: argocdAppsNs,
-		},
+		Name:      testArgocdSecret,
+		Namespace: argocdAppsNs,
 		Data: map[string][]byte{
 			"initial.key": []byte("initial-value"),
 		},
@@ -211,9 +204,7 @@ func ensureArgocdUserExists(ctx context.Context, name string, spec argocduserv1a
 
 	// Doesn't exist, create it
 	au = &argocduserv1alpha1.ArgocdUser{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: name,
-		},
+		Name: name,
 		Spec: spec,
 	}
 	Expect(k8sClient.Create(ctx, au)).Should(Succeed())
