@@ -28,7 +28,7 @@ import (
 )
 
 var (
-	// Namespace controller tests variables
+	// Namespace controller tests variables.
 	testNSName          = "test-ns"
 	nsTestAuName        = "ns-test-au"
 	nsTestAuAdminCIPass = "some_pass_admin"
@@ -62,12 +62,15 @@ var _ = Describe("Namespace controller", func() {
 			// make sure test argocduser is not created.
 			testAppProj := &argov1alpha1.AppProject{}
 			testAppProjLookup := types.NamespacedName{Name: nonExistAuName, Namespace: argocdAppsNs}
+
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, testAppProjLookup, testAppProj)
 				if err != nil {
 					logger.Error(err, "AppProject not found yet")
+
 					return false
 				}
+
 				return err == nil
 			}, timeout, interval).Should(BeFalse())
 			Expect(testAppProj.Name).Should(Equal(""))
@@ -78,6 +81,7 @@ var _ = Describe("Namespace controller", func() {
 	Context("When changing namespace team label", func() {
 		It("Should update related existing appProjects", func() {
 			By("Verifying Argocduser named test-au exists or created")
+
 			_ = ensureArgocdUserExists(ctx, nsTestAuName, argocduserv1alpha1.ArgocdUserSpec{
 				Admin: argocduserv1alpha1.ArgocdCIAdmin{
 					CIPass: nsTestAuAdminCIPass,
@@ -88,13 +92,16 @@ var _ = Describe("Namespace controller", func() {
 					Users:  testAuviewUsers,
 				},
 			})
+
 			By("Verifying AppProject named test-au exists")
+
 			testAuAppProj := &argov1alpha1.AppProject{}
 			testAuAppProjLookup := types.NamespacedName{Name: nsTestAuName, Namespace: argocdAppsNs}
+
 			Eventually(func() error {
 				return k8sClient.Get(ctx, testAuAppProjLookup, testAuAppProj)
 			}, timeout, interval).Should(Succeed())
-			Expect(len(testAuAppProj.Spec.Destinations)).Should(Equal(0))
+			Expect(testAuAppProj.Spec.Destinations).Should(BeEmpty())
 
 			By("Adding test-ns namespace to test-au's destinations")
 			// update test namespace with test-au label.
@@ -127,6 +134,7 @@ var _ = Describe("Namespace controller", func() {
 				Name: nsCloudyAuName,
 			}
 			Expect(k8sClient.Create(ctx, cloudyAu)).Should(Succeed())
+
 			lookup := types.NamespacedName{Name: nsCloudyAuName}
 			au := &argocduserv1alpha1.ArgocdUser{}
 			Expect(k8sClient.Get(ctx, lookup, au)).Should(Succeed())
@@ -135,11 +143,12 @@ var _ = Describe("Namespace controller", func() {
 			// Verify appproject has been created
 			cloudyAppProj := &argov1alpha1.AppProject{}
 			cloudyAppProjLookup := types.NamespacedName{Name: nsCloudyAuName, Namespace: argocdAppsNs}
+
 			Eventually(func() error {
 				return k8sClient.Get(ctx, cloudyAppProjLookup, cloudyAppProj)
 			}, timeout, interval).Should(Succeed())
 			// Check if new cloudy app project has no destination
-			Expect(len(cloudyAppProj.Spec.Destinations)).Should(Equal(0))
+			Expect(cloudyAppProj.Spec.Destinations).Should(BeEmpty())
 
 			// update test namespace with cloudy-au label.
 			testNS = &corev1.Namespace{
@@ -155,7 +164,7 @@ var _ = Describe("Namespace controller", func() {
 			// Make sure old test-au appproject has no destination.
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, testAuAppProjLookup, testAuAppProj)).To(Succeed())
-				g.Expect(testAuAppProj.Spec.Destinations).To(HaveLen(0))
+				g.Expect(testAuAppProj.Spec.Destinations).To(BeEmpty())
 			}, timeout, interval).Should(Succeed())
 
 			// the cloudy-au Appproject should be updated in user-argocd because of
@@ -194,7 +203,6 @@ var _ = Describe("Namespace controller", func() {
 				g.Expect(testAuAppProj.Spec.Destinations).To(HaveLen(1))
 				g.Expect(testAuAppProj.Spec.Destinations[0].Namespace).To(Equal(testNS.Name))
 			}, timeout, interval).Should(Succeed())
-
 		})
 	})
 })

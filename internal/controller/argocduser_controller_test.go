@@ -26,7 +26,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 
-	// metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	// metav1 "k8s.io/apimachinery/pkg/apis/meta/v1".
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -44,8 +44,10 @@ var _ = Describe("Argocduser controller", func() {
 			testAuAdminUsers  = []string{"admin-a", "admin-b"}
 			testAuviewUsers   = []string{"view-a", "view-b"}
 		)
+
 		It("Should create & verify the ArgocdUser is created", func() {
 			By("Verifying Argocduser named test-au exists or created")
+
 			_ = ensureArgocdUserExists(ctx, testAuName, argocduserv1alpha1.ArgocdUserSpec{
 				Admin: argocduserv1alpha1.ArgocdCIAdmin{
 					CIPass: testAuAdminCIPass,
@@ -59,6 +61,7 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should create & verify the corresponding ClusterRole", func() {
 			By("Verifying test-au-argocduser-clusterrole ClusterRole is created")
+
 			expectedRules := []rbacv1.PolicyRule{{
 				Verbs:         []string{"get", "list", "watch", "patch", "update"},
 				Resources:     []string{"argocdusers"},
@@ -67,6 +70,7 @@ var _ = Describe("Argocduser controller", func() {
 			}}
 			clusterRole := &rbacv1.ClusterRole{}
 			lookup := types.NamespacedName{Name: testAuName + "-argocduser-clusterrole"}
+
 			Eventually(func() error {
 				return k8sClient.Get(ctx, lookup, clusterRole)
 			}, timeout, interval).Should(Succeed())
@@ -79,7 +83,9 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should create & verify the corresponding ClusterRoleBinding", func() {
 			By("Verifying test-au-argocduser-clusterrolebinding ClusterRoleBinding is created")
+
 			expectedRoleRefName := testAuName + "-argocduser-clusterrole"
+
 			expectedSubjects := make([]rbacv1.Subject, 0, len(testAuAdminUsers))
 			for _, user := range testAuAdminUsers {
 				expectedSubjects = append(expectedSubjects, rbacv1.Subject{
@@ -91,6 +97,7 @@ var _ = Describe("Argocduser controller", func() {
 
 			clusterRoleBinding := &rbacv1.ClusterRoleBinding{}
 			lookup := types.NamespacedName{Name: testAuName + "-argocduser-clusterrolebinding"}
+
 			Eventually(func() error {
 				return k8sClient.Get(ctx, lookup, clusterRoleBinding)
 			}, timeout, interval).Should(Succeed())
@@ -107,9 +114,12 @@ var _ = Describe("Argocduser controller", func() {
 			if !k8sClient.Scheme().Recognizes(userv1.GroupVersion.WithKind("Group")) {
 				Skip("OpenShift Group kind is not registered in scheme. Test them in E2E tests - skipping Group tests")
 			}
+
 			By("Verifying admin Group is created")
+
 			adminGroup := &userv1.Group{}
 			adminGroupLookup := types.NamespacedName{Name: testAuName + "-admin"}
+
 			Eventually(func() error {
 				return k8sClient.Get(ctx, adminGroupLookup, adminGroup)
 			}, timeout, interval).Should(Succeed())
@@ -118,8 +128,10 @@ var _ = Describe("Argocduser controller", func() {
 			Expect(adminGroup.Users).Should(ContainElements(testAuAdminUsers))
 
 			By("Verifying view Group is created")
+
 			viewGroup := &userv1.Group{}
 			viewGroupLookup := types.NamespacedName{Name: testAuName + "-view"}
+
 			Eventually(func() error {
 				return k8sClient.Get(ctx, viewGroupLookup, viewGroup)
 			}, timeout, interval).Should(Succeed())
@@ -150,6 +162,7 @@ var _ = Describe("Argocduser controller", func() {
 				"test-au-view",
 				"test-au-view-ci",
 			}
+
 			Eventually(func() error {
 				return k8sClient.Get(ctx, lookup, appProj)
 			}, timeout, interval).Should(Succeed())
@@ -162,51 +175,63 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should update the `argocd-cm` ConfigMap and create required accounts", func() {
 			var expectedKey string
+
 			cm := &corev1.ConfigMap{}
 			lookup := types.NamespacedName{Name: testArgocdCM, Namespace: argocdAppsNs}
 
-			// TODO: Enhance this
 			By("Verifying argocd-cm is updated with accounts.<ACCOUNT-admin>")
+
 			expectedKey = "accounts." + testAuName + "-admin-ci"
+
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, lookup, cm)
 				if err != nil {
 					logger.Error(err, "ConfigMap not found yet")
+
 					return false
 				}
 				// Check for admin CI account
 				value, exists := cm.Data[expectedKey]
+
 				return exists && value == "apiKey,login"
 			}, timeout, interval).Should(BeTrue())
 
-			// TODO: Enhance this
 			By("Verifying argocd-cm is updated with accounts.<ACCOUNT-view>")
+
 			expectedKey = "accounts." + testAuName + "-view-ci"
+
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, lookup, cm)
 				if err != nil {
 					logger.Error(err, "ConfigMap not found yet")
+
 					return false
 				}
 				// Check for admin CI account
 				value, exists := cm.Data[expectedKey]
+
 				return exists && value == "apiKey,login"
 			}, timeout, interval).Should(BeTrue())
 		})
 		It("Should update the `argocd-secret` Secret and create required accounts", func() {
 			var expectedKey string
+
 			sec := &corev1.Secret{}
 			lookup := types.NamespacedName{Name: testArgocdSecret, Namespace: argocdAppsNs}
 
 			// Check for admin CI account
 			By("Verifying argocd-secret is updated with accounts.<ACCOUNT-admin>.password")
+
 			expectedKey = "accounts." + testAuName + "-admin-ci.password"
+
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, lookup, sec)
 				if err != nil {
 					logger.Error(err, "Secret not found yet")
+
 					return false
 				}
+
 				value, exists := sec.Data[expectedKey]
 				if exists {
 					// sec.Data already contains decoded bytes (Kubernetes auto-decodes base64)
@@ -214,21 +239,27 @@ var _ = Describe("Argocduser controller", func() {
 					err = bcrypt.CompareHashAndPassword(value, []byte(testAuAdminCIPass))
 					if err != nil {
 						logger.Error(err, "Password hash mismatch for 'admin' user")
+
 						return false
 					}
 				}
+
 				return exists
 			}, timeout, interval).Should(BeTrue())
 
 			// Check for view CI account
 			By("Verifying argocd-secret is updated with accounts.<ACCOUNT-view>.password")
+
 			expectedKey = "accounts." + testAuName + "-view-ci.password"
+
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, lookup, sec)
 				if err != nil {
 					logger.Error(err, "Secret not found yet")
+
 					return false
 				}
+
 				value, exists := sec.Data[expectedKey]
 				if exists {
 					// sec.Data already contains decoded bytes (Kubernetes auto-decodes base64)
@@ -236,20 +267,25 @@ var _ = Describe("Argocduser controller", func() {
 					err = bcrypt.CompareHashAndPassword(value, []byte(testAuViewCIPass))
 					if err != nil {
 						logger.Error(err, "Password hash mismatch for 'view' user")
+
 						return false
 					}
 				}
+
 				return exists
 			}, timeout, interval).Should(BeTrue())
 		})
 	})
 	Context("When deleting argocduser", Ordered, func() {
 		// Use a separate ArgocdUser for deletion tests to avoid affecting other tests
-		var deleteAuName = "delete-test-au"
-		var deleteAu *argocduserv1alpha1.ArgocdUser
+		var (
+			deleteAuName = "delete-test-au"
+			deleteAu     *argocduserv1alpha1.ArgocdUser
+		)
 
 		BeforeAll(func() {
 			By("Creating ArgocdUser for deletion tests")
+
 			deleteAu = ensureArgocdUserExists(ctx, deleteAuName, argocduserv1alpha1.ArgocdUserSpec{
 				Admin: argocduserv1alpha1.ArgocdCIAdmin{
 					CIPass: "delete-admin-pass",
@@ -260,6 +296,7 @@ var _ = Describe("Argocduser controller", func() {
 					Users:  []string{"delete-view-user"},
 				},
 			})
+
 			By("Waiting for all resources to be created")
 
 			// Wait for ClusterRole to exist
@@ -301,6 +338,7 @@ var _ = Describe("Argocduser controller", func() {
 			By("Verifying ArgocdUser is deleted")
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, types.NamespacedName{Name: deleteAuName}, &argocduserv1alpha1.ArgocdUser{})
+
 				return errors.IsNotFound(err)
 			}, timeout, interval).Should(BeTrue())
 		})
@@ -323,7 +361,6 @@ var _ = Describe("Argocduser controller", func() {
 			// 	}, &rbacv1.ClusterRole{})
 			// 	return errors.IsNotFound(err)
 			// }, timeout, interval).Should(BeTrue())
-
 		})
 		It("Should delete & verify the corresponding ClusterRoleBinding", func() {
 			By("Verifying ClusterRoleBinding is deleted")
@@ -349,11 +386,13 @@ var _ = Describe("Argocduser controller", func() {
 			if !k8sClient.Scheme().Recognizes(userv1.GroupVersion.WithKind("Group")) {
 				Skip("OpenShift Group kind is not registered in scheme - skipping Group deletion test")
 			}
+
 			By("Verifying admin Group is deleted")
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, types.NamespacedName{
 					Name: deleteAuName + "-admin",
 				}, &userv1.Group{})
+
 				return errors.IsNotFound(err)
 			}, timeout, interval).Should(BeTrue())
 
@@ -362,22 +401,24 @@ var _ = Describe("Argocduser controller", func() {
 				err := k8sClient.Get(ctx, types.NamespacedName{
 					Name: deleteAuName + "-view",
 				}, &userv1.Group{})
+
 				return errors.IsNotFound(err)
 			}, timeout, interval).Should(BeTrue())
 		})
 		It("Should delete & verify the corresponding AppProject", func() {
-			// TODO: implement finalizer in future
 			By("Verifying AppProject is deleted")
 			Eventually(func() bool {
 				err := k8sClient.Get(ctx, types.NamespacedName{
 					Name:      deleteAuName,
 					Namespace: argocdAppsNs,
 				}, &argov1alpha1.AppProject{})
+
 				return errors.IsNotFound(err)
 			}, timeout, interval).Should(BeTrue())
 		})
 		It("Should update the `argocd-cm` ConfigMap and delete required accounts", func() {
 			By("Verifying admin account is removed from argocd-cm")
+
 			cm := &corev1.ConfigMap{}
 			lookup := types.NamespacedName{Name: testArgocdCM, Namespace: argocdAppsNs}
 
@@ -385,12 +426,14 @@ var _ = Describe("Argocduser controller", func() {
 				g.Expect(k8sClient.Get(ctx, lookup, cm)).To(Succeed())
 				_, adminExists := cm.Data["accounts."+deleteAuName+"-admin-ci"]
 				_, viewExists := cm.Data["accounts."+deleteAuName+"-view-ci"]
+
 				g.Expect(adminExists).To(BeFalse(), "admin account should be removed")
 				g.Expect(viewExists).To(BeFalse(), "view account should be removed")
 			}, timeout, interval).Should(Succeed())
 		})
 		It("Should update the `argocd-secret` Secret and delete required accounts", func() {
 			By("Verifying passwords are removed from argocd-secret")
+
 			sec := &corev1.Secret{}
 			lookup := types.NamespacedName{Name: testArgocdSecret, Namespace: argocdAppsNs}
 
@@ -398,6 +441,7 @@ var _ = Describe("Argocduser controller", func() {
 				g.Expect(k8sClient.Get(ctx, lookup, sec)).To(Succeed())
 				_, adminExists := sec.Data["accounts."+deleteAuName+"-admin-ci.password"]
 				_, viewExists := sec.Data["accounts."+deleteAuName+"-view-ci.password"]
+
 				g.Expect(adminExists).To(BeFalse(), "admin password should be removed")
 				g.Expect(viewExists).To(BeFalse(), "view password should be removed")
 			}, timeout, interval).Should(Succeed())
@@ -419,6 +463,7 @@ var _ = Describe("Argocduser controller", func() {
 
 		BeforeAll(func() {
 			By("Creating ArgocdUser for update tests")
+
 			_ = ensureArgocdUserExists(ctx, updateAuName, argocduserv1alpha1.ArgocdUserSpec{
 				Admin: argocduserv1alpha1.ArgocdCIAdmin{
 					CIPass: initAdminCIPass,
@@ -465,10 +510,12 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should update & verify the ArgocdUser is updated", func() {
 			By("Fetching the latest ArgocdUser")
+
 			au := &argocduserv1alpha1.ArgocdUser{}
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: updateAuName}, au)).To(Succeed())
 
 			By("Updating ArgocdUser with new users and passwords")
+
 			au.Spec.Admin.Users = newAdminUsers
 			au.Spec.Admin.CIPass = newAdminCIPass
 			au.Spec.View.Users = newViewUsers
@@ -485,6 +532,7 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should update & verify the corresponding ClusterRole", func() {
 			By("Verifying ClusterRole still exists with correct rules")
+
 			clusterRole := &rbacv1.ClusterRole{}
 			lookup := types.NamespacedName{Name: updateAuName + "-argocduser-clusterrole"}
 
@@ -496,6 +544,7 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should update & verify the corresponding ClusterRoleBinding", func() {
 			By("Verifying ClusterRoleBinding has updated subjects")
+
 			crb := &rbacv1.ClusterRoleBinding{}
 			lookup := types.NamespacedName{Name: updateAuName + "-argocduser-clusterrolebinding"}
 
@@ -512,13 +561,13 @@ var _ = Describe("Argocduser controller", func() {
 				g.Expect(k8sClient.Get(ctx, lookup, crb)).To(Succeed())
 				g.Expect(crb.Subjects).To(ConsistOf(expectedSubjects))
 			}, timeout, interval).Should(Succeed())
-
 		})
 		It("Should update & verify the corresponding Group", func() {
 			// Check if Group CRD is registered in scheme
 			if !k8sClient.Scheme().Recognizes(userv1.GroupVersion.WithKind("Group")) {
 				Skip("OpenShift Group kind is not registered in scheme. Test them in E2E tests - skipping Group tests")
 			}
+
 			By("Verifying admin Group has updated users")
 			Eventually(func(g Gomega) {
 				adminGroup := &userv1.Group{}
@@ -539,6 +588,7 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should update & verify the corresponding AppProject", func() {
 			By("Verifying AppProject roles are updated")
+
 			appProj := &argov1alpha1.AppProject{}
 			lookup := types.NamespacedName{Name: updateAuName, Namespace: argocdAppsNs}
 			expectedAdminPolicies := []string{
@@ -551,6 +601,7 @@ var _ = Describe("Argocduser controller", func() {
 				"p, proj:" + updateAuName + ":" + updateAuName + "-view, repositories, get, " + updateAuName + "/*, allow",
 				"p, proj:" + updateAuName + ":" + updateAuName + "-view, logs, get, " + updateAuName + "/*, allow",
 			}
+
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, lookup, appProj)).To(Succeed())
 				g.Expect(appProj.Spec.Roles).NotTo(BeEmpty())
@@ -566,6 +617,7 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should update the `argocd-cm` ConfigMap and update required accounts", func() {
 			By("Verifying accounts still exist in argocd-cm")
+
 			cm := &corev1.ConfigMap{}
 			lookup := types.NamespacedName{Name: testArgocdCM, Namespace: argocdAppsNs}
 
@@ -573,6 +625,7 @@ var _ = Describe("Argocduser controller", func() {
 				g.Expect(k8sClient.Get(ctx, lookup, cm)).To(Succeed())
 				adminValue, adminExists := cm.Data["accounts."+updateAuName+"-admin-ci"]
 				viewValue, viewExists := cm.Data["accounts."+updateAuName+"-view-ci"]
+
 				g.Expect(adminExists).To(BeTrue(), "admin account should exist")
 				g.Expect(adminValue).To(Equal("apiKey,login"))
 				g.Expect(viewExists).To(BeTrue(), "view account should exist")
@@ -581,6 +634,7 @@ var _ = Describe("Argocduser controller", func() {
 		})
 		It("Should update the `argocd-secret` Secret and update required accounts", func() {
 			By("Verifying passwords are updated in argocd-secret")
+
 			sec := &corev1.Secret{}
 			lookup := types.NamespacedName{Name: testArgocdSecret, Namespace: argocdAppsNs}
 
@@ -590,12 +644,14 @@ var _ = Describe("Argocduser controller", func() {
 				// Verify admin password hash matches new password
 				adminPassHash, adminExists := sec.Data["accounts."+updateAuName+"-admin-ci.password"]
 				g.Expect(adminExists).To(BeTrue(), "admin password should exist")
+
 				err := bcrypt.CompareHashAndPassword(adminPassHash, []byte(newAdminCIPass))
 				g.Expect(err).NotTo(HaveOccurred(), "admin password hash should match new password")
 
 				// Verify view password hash matches new password
 				viewPassHash, viewExists := sec.Data["accounts."+updateAuName+"-view-ci.password"]
 				g.Expect(viewExists).To(BeTrue(), "view password should exist")
+
 				err = bcrypt.CompareHashAndPassword(viewPassHash, []byte(newViewCIPass))
 				g.Expect(err).NotTo(HaveOccurred(), "view password hash should match new password")
 			}, timeout, interval).Should(Succeed())

@@ -2,43 +2,92 @@ version: "2"
 run:
   allow-parallel-runners: true
 linters:
-  default: none
-  enable:
-    - dupl
-    - errcheck
-    - goconst
-    - gocyclo
-    - govet
-    - ineffassign
-    - lll
-    - misspell
-    - nakedret
-    - prealloc
-    - staticcheck
-    - unconvert
-    - unparam
-    - unused
+  default: all
+  disable:
+    # Deprecated in v2.13.0; exhaustruct_v5 and wsl_v5 replace them, and with
+    # both on every finding is reported twice.
+    - exhaustruct
+    - wsl
+    # Deprecated; depguard below covers module rules.
+    - gomodguard
+  settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: github.com/pkg/errors
+              desc: use errors and fmt.Errorf with %w
+            - pkg: github.com/hashicorp/go-multierror
+              desc: use errors.Join
+            - pkg: io/ioutil
+              desc: use io and os
+            - pkg: golang.org/x/exp/slices
+              desc: use slices
+            - pkg: golang.org/x/exp/maps
+              desc: use maps
+    exhaustruct_v5:
+      ignore-patterns:
+        # Kubernetes, controller-runtime and Argo CD API objects (ours too)
+        # have many optional fields; their zero values are the API defaults.
+        - ^k8s\.io/.+$
+        - ^sigs\.k8s\.io/.+$
+        - ^github\.com/argoproj/argo-cd/v3/.+$
+        - ^github\.com/openshift/api/.+$
+        - ^github\.com/prometheus/client_golang/.+$
+        - ^github\.com/snapp-incubator/argocd-complementary-operator/api/.+$
+    gomoddirectives:
+      # Argo CD v3 pins every k8s.io staging module through replace; the
+      # block is copied from its go.mod.
+      replace-allow-all: true
+    revive:
+      # Keep revive's default rule set; only configure dot-imports.
+      enable-default-rules: true
+      rules:
+        # Ginkgo and Gomega are written to be dot-imported in test suites.
+        - name: dot-imports
+          arguments:
+            - allowed-packages:
+                - github.com/onsi/ginkgo/v2
+                - github.com/onsi/gomega
+    funlen:
+      # Count statements only: wsl_v5 adds blank lines, which must not make a
+      # function "too long".
+      lines: -1
+      statements: 40
+    varnamelen:
+      ignore-names:
+        - g
+        - t
+        - ok
+        - tc
+        - tt
+        - i
+        - wg
+        # The usual short names of a ConfigMap and an ArgocdUser in tests.
+        - cm
+        - au
+      ignore-decls:
+        # ns is the usual Kubernetes name for a namespace (object or name).
+        - ns string
+        - ns *corev1.Namespace
+        - ctx context.Context
+        - req ctrl.Request
+        - r *ArgocdUserReconciler
+        - r *NamespaceReconciler
   exclusions:
-    generated: lax
     rules:
-      - linters:
-          - lll
-        path: api/*
-      - linters:
-          - dupl
-          - lll
-        path: internal/*
-    paths:
-      - third_party$
-      - builtin$
-      - examples$
+      # Unit tests are white-box (package controller) table tests, and the
+      # Ginkgo envtest suite keeps its client and fixtures in package
+      # variables, as the Kubebuilder scaffold does. Test passwords are fakes.
+      - path: _test\.go$
+        linters:
+          - cyclop
+          - funlen
+          - gocognit
+          - gochecknoglobals
+          - testpackage
+          - gosec
 formatters:
   enable:
     - gofmt
     - goimports
-  exclusions:
-    generated: lax
-    paths:
-      - third_party$
-      - builtin$
-      - examples$

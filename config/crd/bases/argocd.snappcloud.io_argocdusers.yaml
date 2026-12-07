@@ -17,7 +17,7 @@ spec:
   - name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: ArgocdUser is the Schema for the ArgocdUsers API
+        description: ArgocdUser is the Schema for the ArgocdUsers API.
         properties:
           apiVersion:
             description: |-
@@ -37,7 +37,7 @@ spec:
           metadata:
             type: object
           spec:
-            description: ArgocdUserSpec defines the desired state of ArgocdUser
+            description: ArgocdUserSpec defines the desired state of ArgocdUser.
             properties:
               admin:
                 description: |-
@@ -104,6 +104,8 @@ spec:
                     type: array
                 type: object
               view:
+                description: ArgocdCIView grants read-only access to the team's Argo
+                  CD project.
                 properties:
                   ciPass:
                     description: |-

@@ -4,6 +4,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -27,7 +28,9 @@ const (
 
 func mustUnsetenv(t *testing.T, key string) {
 	t.Helper()
-	if err := os.Unsetenv(key); err != nil {
+
+	err := os.Unsetenv(key)
+	if err != nil {
 		t.Fatalf("failed to unset env var %s: %v", key, err)
 	}
 }
@@ -35,6 +38,7 @@ func mustUnsetenv(t *testing.T, key string) {
 func TestUserArgocdNamespace(t *testing.T) {
 	t.Run("defaults when unset", func(t *testing.T) {
 		t.Setenv("USER_ARGOCD_NAMESPACE", "")
+
 		if got := userArgocdNamespace(); got != defaultUserArgocdNS {
 			t.Errorf("expected default %q, got %q", defaultUserArgocdNS, got)
 		}
@@ -42,6 +46,7 @@ func TestUserArgocdNamespace(t *testing.T) {
 
 	t.Run("honors env override", func(t *testing.T) {
 		t.Setenv("USER_ARGOCD_NAMESPACE", "custom-argocd")
+
 		if got := userArgocdNamespace(); got != "custom-argocd" {
 			t.Errorf("expected %q, got %q", "custom-argocd", got)
 		}
@@ -50,7 +55,9 @@ func TestUserArgocdNamespace(t *testing.T) {
 
 func setupAppProjTest(t *testing.T) func() *SafeNsCache {
 	t.Helper()
+
 	origCache := NamespaceCache
+
 	t.Cleanup(func() { NamespaceCache = origCache })
 
 	return func() *SafeNsCache {
@@ -58,75 +65,106 @@ func setupAppProjTest(t *testing.T) func() *SafeNsCache {
 			projects:   make(map[string]nameset.Nameset[string]),
 			namespaces: make(map[string]nameset.Nameset[string]),
 			sources:    make(map[string]nameset.Nameset[string]),
+			lock:       sync.RWMutex{},
+			initOnce:   sync.Once{},
+			initErr:    nil,
 		}
 	}
 }
 
 func TestHashPassword(t *testing.T) {
+	t.Parallel()
+
 	t.Run("valid password returns verifiable hash", func(t *testing.T) {
+		t.Parallel()
+
 		hash, err := hashPassword("mysecretpass")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
+
 		if hash == "" {
 			t.Fatal("hash should not be empty")
 		}
-		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("mysecretpass")); err != nil {
+
+		err = bcrypt.CompareHashAndPassword([]byte(hash), []byte("mysecretpass"))
+		if err != nil {
 			t.Errorf("hash does not match original password: %v", err)
 		}
 	})
 
 	t.Run("wrong password does not match hash", func(t *testing.T) {
+		t.Parallel()
+
 		hash, err := hashPassword("correctpassword")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("wrongpassword")); err == nil {
+
+		err = bcrypt.CompareHashAndPassword([]byte(hash), []byte("wrongpassword"))
+		if err == nil {
 			t.Error("wrong password should not match the hash")
 		}
 	})
 
 	t.Run("password exceeding 72 bytes returns error", func(t *testing.T) {
+		t.Parallel()
+
 		longPass := strings.Repeat("a", 73)
+
 		_, err := hashPassword(longPass)
 		if err == nil {
 			t.Error("expected error for password exceeding 72 bytes")
 		}
+
 		if !strings.Contains(err.Error(), "72 bytes") {
 			t.Errorf("error message should mention 72 bytes limit, got: %v", err)
 		}
 	})
 
 	t.Run("exactly 72 bytes password succeeds", func(t *testing.T) {
+		t.Parallel()
+
 		pass := strings.Repeat("b", 72)
+
 		hash, err := hashPassword(pass)
 		if err != nil {
 			t.Fatalf("unexpected error for 72-byte password: %v", err)
 		}
-		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(pass)); err != nil {
+
+		err = bcrypt.CompareHashAndPassword([]byte(hash), []byte(pass))
+		if err != nil {
 			t.Errorf("hash does not match 72-byte password: %v", err)
 		}
 	})
 
 	t.Run("empty password succeeds", func(t *testing.T) {
+		t.Parallel()
+
 		hash, err := hashPassword("")
 		if err != nil {
 			t.Fatalf("unexpected error for empty password: %v", err)
 		}
-		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("")); err != nil {
+
+		err = bcrypt.CompareHashAndPassword([]byte(hash), []byte(""))
+		if err != nil {
 			t.Errorf("hash does not match empty password: %v", err)
 		}
 	})
 
 	t.Run("different passwords produce different hashes", func(t *testing.T) {
+		t.Parallel()
+
 		hash1, err := hashPassword("pass1")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
+
 		hash2, err := hashPassword("pass2")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
+
 		if hash1 == hash2 {
 			t.Error("different passwords should produce different hashes")
 		}
@@ -134,6 +172,8 @@ func TestHashPassword(t *testing.T) {
 }
 
 func TestMergeStringSlices(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		a, b     []string
@@ -191,10 +231,13 @@ func TestMergeStringSlices(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			result := mergeStringSlices(tt.a, tt.b)
 			if len(result) != len(tt.expected) {
 				t.Fatalf("expected length %d, got %d: %v", len(tt.expected), len(result), result)
 			}
+
 			for i, v := range result {
 				if v != tt.expected[i] {
 					t.Errorf("index %d: expected %q, got %q", i, tt.expected[i], v)
@@ -205,6 +248,8 @@ func TestMergeStringSlices(t *testing.T) {
 }
 
 func TestIsTeamClusterAdmin(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		team     string
@@ -251,6 +296,8 @@ func TestIsTeamClusterAdmin(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			result := isTeamClusterAdmin(tt.team, tt.list)
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -259,11 +306,13 @@ func TestIsTeamClusterAdmin(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // mutates the package-level NamespaceCache and environment variables
 func TestCreateAppProjStructure(t *testing.T) {
 	newCache := setupAppProjTest(t)
 
 	t.Run("basic structure", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -272,18 +321,23 @@ func TestCreateAppProjStructure(t *testing.T) {
 		if proj.Name != "my-team" {
 			t.Errorf("expected name 'my-team', got %q", proj.Name)
 		}
+
 		if proj.Namespace != UserArgocdNS {
 			t.Errorf("expected namespace %q, got %q", UserArgocdNS, proj.Namespace)
 		}
+
 		if len(proj.Spec.Roles) != 3 {
 			t.Fatalf("expected 3 roles, got %d", len(proj.Spec.Roles))
 		}
+
 		if proj.Spec.Roles[0].Name != "my-team-admin" {
 			t.Errorf("expected admin role name 'my-team-admin', got %q", proj.Spec.Roles[0].Name)
 		}
+
 		if proj.Spec.Roles[1].Name != "my-team-view" {
 			t.Errorf("expected view role name 'my-team-view', got %q", proj.Spec.Roles[1].Name)
 		}
+
 		if proj.Spec.Roles[2].Name != "my-team-sync" {
 			t.Errorf("expected sync role name 'my-team-sync', got %q", proj.Spec.Roles[2].Name)
 		}
@@ -291,6 +345,7 @@ func TestCreateAppProjStructure(t *testing.T) {
 
 	t.Run("admin role policies", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -305,6 +360,7 @@ func TestCreateAppProjStructure(t *testing.T) {
 		if len(adminPolicies) != len(expectedPolicies) {
 			t.Fatalf("expected %d admin policies, got %d", len(expectedPolicies), len(adminPolicies))
 		}
+
 		for i, p := range expectedPolicies {
 			if adminPolicies[i] != p {
 				t.Errorf("admin policy %d: expected %q, got %q", i, p, adminPolicies[i])
@@ -314,6 +370,7 @@ func TestCreateAppProjStructure(t *testing.T) {
 
 	t.Run("view role policies", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -328,6 +385,7 @@ func TestCreateAppProjStructure(t *testing.T) {
 		if len(viewPolicies) != len(expectedPolicies) {
 			t.Fatalf("expected %d view policies, got %d", len(expectedPolicies), len(viewPolicies))
 		}
+
 		for i, p := range expectedPolicies {
 			if viewPolicies[i] != p {
 				t.Errorf("view policy %d: expected %q, got %q", i, p, viewPolicies[i])
@@ -337,15 +395,18 @@ func TestCreateAppProjStructure(t *testing.T) {
 
 	t.Run("admin role groups", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
 		proj := createAppProj("team-x")
 		adminGroups := proj.Spec.Roles[0].Groups
+
 		expectedGroups := []string{"team-x-admin", "team-x-admin-ci"}
 		if len(adminGroups) != len(expectedGroups) {
 			t.Fatalf("expected %d admin groups, got %d", len(expectedGroups), len(adminGroups))
 		}
+
 		for i, g := range expectedGroups {
 			if adminGroups[i] != g {
 				t.Errorf("admin group %d: expected %q, got %q", i, g, adminGroups[i])
@@ -355,15 +416,18 @@ func TestCreateAppProjStructure(t *testing.T) {
 
 	t.Run("view role groups include admin groups", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
 		proj := createAppProj("team-x")
 		viewGroups := proj.Spec.Roles[1].Groups
+
 		expectedGroups := []string{"team-x-admin", "team-x-admin-ci", "team-x-view", "team-x-view-ci"}
 		if len(viewGroups) != len(expectedGroups) {
 			t.Fatalf("expected %d view groups, got %d", len(expectedGroups), len(viewGroups))
 		}
+
 		for i, g := range expectedGroups {
 			if viewGroups[i] != g {
 				t.Errorf("view group %d: expected %q, got %q", i, g, viewGroups[i])
@@ -373,6 +437,7 @@ func TestCreateAppProjStructure(t *testing.T) {
 
 	t.Run("sync role policies", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -391,6 +456,7 @@ func TestCreateAppProjStructure(t *testing.T) {
 		if len(syncPolicies) != len(expectedPolicies) {
 			t.Fatalf("expected %d sync policies, got %d", len(expectedPolicies), len(syncPolicies))
 		}
+
 		for i, p := range expectedPolicies {
 			if syncPolicies[i] != p {
 				t.Errorf("sync policy %d: expected %q, got %q", i, p, syncPolicies[i])
@@ -400,15 +466,18 @@ func TestCreateAppProjStructure(t *testing.T) {
 
 	t.Run("sync role groups", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
 		proj := createAppProj("team-x")
 		syncGroups := proj.Spec.Roles[2].Groups
+
 		expectedGroups := []string{"team-x-sync", "team-x-sync-ci"}
 		if len(syncGroups) != len(expectedGroups) {
 			t.Fatalf("expected %d sync groups, got %d", len(expectedGroups), len(syncGroups))
 		}
+
 		for i, g := range expectedGroups {
 			if syncGroups[i] != g {
 				t.Errorf("sync group %d: expected %q, got %q", i, g, syncGroups[i])
@@ -417,19 +486,23 @@ func TestCreateAppProjStructure(t *testing.T) {
 	})
 }
 
+//nolint:paralleltest // mutates the package-level NamespaceCache and environment variables
 func TestCreateAppProjResources(t *testing.T) {
 	newCache := setupAppProjTest(t)
 
 	t.Run("namespace blacklist always contains LimitRange", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
 		proj := createAppProj("team-x")
+
 		blacklist := proj.Spec.NamespaceResourceBlacklist
 		if len(blacklist) != 1 {
 			t.Fatalf("expected 1 blacklisted resource, got %d", len(blacklist))
 		}
+
 		if blacklist[0].Group != "" || blacklist[0].Kind != "LimitRange" {
 			t.Errorf("expected LimitRange in core group, got Group=%q Kind=%q", blacklist[0].Group, blacklist[0].Kind)
 		}
@@ -437,6 +510,7 @@ func TestCreateAppProjResources(t *testing.T) {
 
 	t.Run("non-admin team gets ClusterResourceBlacklist", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -444,9 +518,11 @@ func TestCreateAppProjResources(t *testing.T) {
 		if len(proj.Spec.ClusterResourceBlacklist) != 1 {
 			t.Fatalf("expected 1 ClusterResourceBlacklist entry, got %d", len(proj.Spec.ClusterResourceBlacklist))
 		}
+
 		if proj.Spec.ClusterResourceBlacklist[0].Group != "*" || proj.Spec.ClusterResourceBlacklist[0].Kind != "*" {
 			t.Error("expected wildcard ClusterResourceBlacklist")
 		}
+
 		if len(proj.Spec.ClusterResourceWhitelist) != 0 {
 			t.Error("non-admin team should not have ClusterResourceWhitelist")
 		}
@@ -454,6 +530,7 @@ func TestCreateAppProjResources(t *testing.T) {
 
 	t.Run("admin team gets ClusterResourceWhitelist", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		t.Setenv("CLUSTER_ADMIN_TEAMS", "admin-team,other-team")
 
@@ -461,9 +538,11 @@ func TestCreateAppProjResources(t *testing.T) {
 		if len(proj.Spec.ClusterResourceWhitelist) != 1 {
 			t.Fatalf("expected 1 ClusterResourceWhitelist entry, got %d", len(proj.Spec.ClusterResourceWhitelist))
 		}
+
 		if proj.Spec.ClusterResourceWhitelist[0].Group != "*" || proj.Spec.ClusterResourceWhitelist[0].Kind != "*" {
 			t.Error("expected wildcard ClusterResourceWhitelist")
 		}
+
 		if len(proj.Spec.ClusterResourceBlacklist) != 0 {
 			t.Error("admin team should not have ClusterResourceBlacklist")
 		}
@@ -471,6 +550,7 @@ func TestCreateAppProjResources(t *testing.T) {
 
 	t.Run("PUBLIC_REPOS populates SourceRepos", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		t.Setenv("PUBLIC_REPOS", "https://github.com/org/repo1,https://github.com/org/repo2")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -478,9 +558,11 @@ func TestCreateAppProjResources(t *testing.T) {
 		if len(proj.Spec.SourceRepos) != 2 {
 			t.Fatalf("expected 2 source repos, got %d", len(proj.Spec.SourceRepos))
 		}
+
 		if proj.Spec.SourceRepos[0] != "https://github.com/org/repo1" {
 			t.Errorf("expected first repo 'https://github.com/org/repo1', got %q", proj.Spec.SourceRepos[0])
 		}
+
 		if proj.Spec.SourceRepos[1] != "https://github.com/org/repo2" {
 			t.Errorf("expected second repo 'https://github.com/org/repo2', got %q", proj.Spec.SourceRepos[1])
 		}
@@ -488,6 +570,7 @@ func TestCreateAppProjResources(t *testing.T) {
 
 	t.Run("empty PUBLIC_REPOS results in nil SourceRepos", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -508,6 +591,7 @@ func TestCreateAppProjResources(t *testing.T) {
 		if len(proj.Spec.Destinations) != 2 {
 			t.Fatalf("expected 2 destinations, got %d", len(proj.Spec.Destinations))
 		}
+
 		nsList := make(map[string]bool)
 		for _, d := range proj.Spec.Destinations {
 			nsList[d.Namespace] = true
@@ -515,6 +599,7 @@ func TestCreateAppProjResources(t *testing.T) {
 				t.Errorf("expected server '*', got %q", d.Server)
 			}
 		}
+
 		if !nsList["ns-a"] || !nsList["ns-b"] {
 			t.Errorf("expected destinations to contain ns-a and ns-b, got %v", nsList)
 		}
@@ -530,6 +615,7 @@ func TestCreateAppProjResources(t *testing.T) {
 		if len(proj.Spec.SourceNamespaces) != 1 {
 			t.Fatalf("expected 1 source namespace, got %d", len(proj.Spec.SourceNamespaces))
 		}
+
 		if proj.Spec.SourceNamespaces[0] != testSourceNS {
 			t.Errorf("expected source namespace %q, got %q", testSourceNS, proj.Spec.SourceNamespaces[0])
 		}
@@ -537,6 +623,7 @@ func TestCreateAppProjResources(t *testing.T) {
 
 	t.Run("no destinations when cache is empty for team", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		mustUnsetenv(t, "PUBLIC_REPOS")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -548,6 +635,7 @@ func TestCreateAppProjResources(t *testing.T) {
 
 	t.Run("PUBLIC_REPOS with spaces are trimmed", func(t *testing.T) {
 		NamespaceCache = newCache()
+
 		t.Setenv("PUBLIC_REPOS", " repo1 , repo2 ")
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
 
@@ -555,9 +643,11 @@ func TestCreateAppProjResources(t *testing.T) {
 		if len(proj.Spec.SourceRepos) != 2 {
 			t.Fatalf("expected 2 source repos, got %d", len(proj.Spec.SourceRepos))
 		}
+
 		if proj.Spec.SourceRepos[0] != "repo1" {
 			t.Errorf("expected trimmed 'repo1', got %q", proj.Spec.SourceRepos[0])
 		}
+
 		if proj.Spec.SourceRepos[1] != "repo2" {
 			t.Errorf("expected trimmed 'repo2', got %q", proj.Spec.SourceRepos[1])
 		}
@@ -565,6 +655,8 @@ func TestCreateAppProjResources(t *testing.T) {
 }
 
 func TestLabelToProjects(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		label    string
@@ -609,10 +701,13 @@ func TestLabelToProjects(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			result := labelToProjects(tt.label)
 			if result.Len() != len(tt.expected) {
 				t.Fatalf("expected %d projects, got %d", len(tt.expected), result.Len())
 			}
+
 			for _, exp := range tt.expected {
 				if !result.Contains(exp) {
 					t.Errorf("expected result to contain %q", exp)
@@ -629,13 +724,13 @@ func TestGroupMembershipAuthoritative(t *testing.T) {
 		unset    bool
 		expected bool
 	}{
-		{name: "defaults to merge when unset", unset: true, expected: false},
-		{name: "empty is merge", value: "", expected: false},
-		{name: testTrue, value: testTrue, expected: true},
-		{name: "True", value: "True", expected: true},
-		{name: "1", value: "1", expected: true},
-		{name: testFalse, value: testFalse, expected: false},
-		{name: "garbage falls back to merge", value: "yes-please", expected: false},
+		{name: "defaults to merge when unset", value: "", unset: true, expected: false},
+		{name: "empty is merge", value: "", unset: false, expected: false},
+		{name: testTrue, value: testTrue, unset: false, expected: true},
+		{name: "True", value: "True", unset: false, expected: true},
+		{name: "1", value: "1", unset: false, expected: true},
+		{name: testFalse, value: testFalse, unset: false, expected: false},
+		{name: "garbage falls back to merge", value: "yes-please", unset: false, expected: false},
 	}
 
 	for _, tt := range tests {
@@ -645,6 +740,7 @@ func TestGroupMembershipAuthoritative(t *testing.T) {
 			} else {
 				t.Setenv(groupMembershipAuthoritativeEnv, tt.value)
 			}
+
 			if got := groupMembershipAuthoritative(); got != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, got)
 			}
@@ -653,6 +749,8 @@ func TestGroupMembershipAuthoritative(t *testing.T) {
 }
 
 func TestDesiredGroupUsers(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name               string
 		existing           []string
@@ -729,9 +827,11 @@ func TestDesiredGroupUsers(t *testing.T) {
 
 	assertEqual := func(t *testing.T, label string, got, expected []string) {
 		t.Helper()
+
 		if len(got) != len(expected) {
 			t.Fatalf("%s: expected %v, got %v", label, expected, got)
 		}
+
 		for i, v := range got {
 			if v != expected[i] {
 				t.Errorf("%s index %d: expected %q, got %q", label, i, expected[i], v)
@@ -741,6 +841,8 @@ func TestDesiredGroupUsers(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			desired, undeclared := desiredGroupUsers(tt.existing, tt.declared, tt.authoritative)
 			assertEqual(t, "desired", desired, tt.expectedDesired)
 			assertEqual(t, "undeclared", undeclared, tt.expectedUndeclared)
@@ -749,6 +851,8 @@ func TestDesiredGroupUsers(t *testing.T) {
 }
 
 func TestSummarizeUsers(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		users    []string
@@ -763,6 +867,8 @@ func TestSummarizeUsers(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			if got := summarizeUsers(tt.users, tt.sample); got != tt.expected {
 				t.Errorf("expected %q, got %q", tt.expected, got)
 			}
@@ -771,6 +877,8 @@ func TestSummarizeUsers(t *testing.T) {
 }
 
 func TestGroupMembershipAuthoritativeFor(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name           string
 		annotations    map[string]string
@@ -812,6 +920,8 @@ func TestGroupMembershipAuthoritativeFor(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			if got := groupMembershipAuthoritativeFor(tt.annotations, tt.clusterDefault); got != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, got)
 			}
@@ -819,6 +929,7 @@ func TestGroupMembershipAuthoritativeFor(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // sets environment variables, which t.Parallel forbids
 func TestDesiredClusterResourceWhitelist(t *testing.T) {
 	crdRule := argocduserv1alpha1.ClusterResource{
 		Group: "apiextensions.k8s.io",
@@ -828,6 +939,7 @@ func TestDesiredClusterResourceWhitelist(t *testing.T) {
 
 	t.Run("no rules leaves the project alone", func(t *testing.T) {
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
+
 		if got := desiredClusterResourceWhitelist("team-x", nil); got != nil {
 			t.Errorf("expected nil, got %v", got)
 		}
@@ -835,6 +947,7 @@ func TestDesiredClusterResourceWhitelist(t *testing.T) {
 
 	t.Run("cluster admin team leaves the project alone", func(t *testing.T) {
 		t.Setenv("CLUSTER_ADMIN_TEAMS", "team-x")
+
 		if got := desiredClusterResourceWhitelist("team-x", []argocduserv1alpha1.ClusterResource{crdRule}); got != nil {
 			t.Errorf("expected nil, got %v", got)
 		}
@@ -842,10 +955,12 @@ func TestDesiredClusterResourceWhitelist(t *testing.T) {
 
 	t.Run("rules become the whitelist, name only when set", func(t *testing.T) {
 		mustUnsetenv(t, "CLUSTER_ADMIN_TEAMS")
+
 		got := desiredClusterResourceWhitelist("team-x", []argocduserv1alpha1.ClusterResource{
 			crdRule,
 			{Group: "", Kind: "Namespace"},
 		})
+
 		want := []any{
 			map[string]any{"group": "apiextensions.k8s.io", "kind": "CustomResourceDefinition", "name": "*.example.io"},
 			map[string]any{"group": "", "kind": "Namespace"},

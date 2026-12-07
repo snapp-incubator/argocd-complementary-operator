@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package e2e
+package e2e_test
 
 import (
 	"fmt"
@@ -24,9 +24,11 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-// Run e2e tests using the Ginkgo runner.
-func TestE2E(t *testing.T) {
+// TestE2E runs the e2e tests with the Ginkgo runner.
+func TestE2E(t *testing.T) { //nolint:paralleltest // the Ginkgo suite drives one shared kind cluster; specs are Ordered
 	RegisterFailHandler(Fail)
+
 	_, _ = fmt.Fprintf(GinkgoWriter, "Starting argocd-complementary-operator suite\n")
+
 	RunSpecs(t, "e2e suite")
 }

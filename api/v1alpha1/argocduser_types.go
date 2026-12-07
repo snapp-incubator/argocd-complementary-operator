@@ -24,7 +24,7 @@ import (
 // EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
-// ArgocdUserSpec defines the desired state of ArgocdUser
+// ArgocdUserSpec defines the desired state of ArgocdUser.
 type ArgocdUserSpec struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
@@ -57,6 +57,8 @@ type ClusterResource struct {
 	// +optional
 	Name string `json:"name,omitempty"`
 }
+
+// ArgocdCIAdmin grants admin access to the team's Argo CD project.
 type ArgocdCIAdmin struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
@@ -64,6 +66,8 @@ type ArgocdCIAdmin struct {
 	// ArgocdToken string `json:"argocdToken,omitempty"`
 	Users []string `json:"users,omitempty"`
 }
+
+// ArgocdCIView grants read-only access to the team's Argo CD project.
 type ArgocdCIView struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
@@ -86,7 +90,7 @@ type ArgocdCISync struct {
 //+kubebuilder:subresource:status
 //+kubebuilder:resource:scope=Cluster
 
-// ArgocdUser is the Schema for the ArgocdUsers API
+// ArgocdUser is the Schema for the ArgocdUsers API.
 type ArgocdUser struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -96,16 +100,19 @@ type ArgocdUser struct {
 
 //+kubebuilder:object:root=true
 
-// ArgocdUserList contains a list of ArgocdUser
+// ArgocdUserList contains a list of ArgocdUser.
 type ArgocdUserList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []ArgocdUser `json:"items"`
+
+	Items []ArgocdUser `json:"items"`
 }
 
+//nolint:gochecknoinits // Kubebuilder scaffolding: registers the API types with SchemeBuilder
 func init() {
 	SchemeBuilder.Register(func(scheme *runtime.Scheme) error {
 		scheme.AddKnownTypes(GroupVersion, &ArgocdUser{}, &ArgocdUserList{})
+
 		return nil
 	})
 }

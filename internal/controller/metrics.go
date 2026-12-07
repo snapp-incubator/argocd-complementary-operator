@@ -14,6 +14,8 @@ import (
 // authoritative mode the extra members are pruned and the gauge falls back to
 // zero; otherwise it keeps reporting the drift so it can be reconciled in git
 // before authoritative mode is switched on.
+//
+//nolint:gochecknoglobals // a Prometheus collector, registered once with the controller-runtime registry
 var undeclaredGroupMembers = prometheus.NewGaugeVec(
 	prometheus.GaugeOpts{
 		Name: "argocduser_group_undeclared_members",
@@ -22,6 +24,7 @@ var undeclaredGroupMembers = prometheus.NewGaugeVec(
 	[]string{"argocduser", "role", "group"},
 )
 
+//nolint:gochecknoinits // registers the collector with the controller-runtime metrics registry
 func init() {
 	metrics.Registry.MustRegister(undeclaredGroupMembers)
 }

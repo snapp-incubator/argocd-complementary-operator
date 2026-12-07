@@ -13,11 +13,18 @@ func newTestCache() *SafeNsCache {
 		projects:   make(map[string]nameset.Nameset[string]),
 		namespaces: make(map[string]nameset.Nameset[string]),
 		sources:    make(map[string]nameset.Nameset[string]),
+		lock:       sync.RWMutex{},
+		initOnce:   sync.Once{},
+		initErr:    nil,
 	}
 }
 
 func TestSafeNsCache_JoinProject(t *testing.T) {
+	t.Parallel()
+
 	t.Run("join adds namespace to project and project to namespace", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.JoinProject("ns-a", "proj-1")
 
@@ -33,6 +40,8 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 	})
 
 	t.Run("join multiple namespaces to same project", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.JoinProject("ns-a", "proj-1")
 		cache.JoinProject("ns-b", "proj-1")
@@ -40,9 +49,11 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 
 		namespaces := cache.GetNamespaces("proj-1")
 		slices.Sort(namespaces)
+
 		if len(namespaces) != 3 {
 			t.Fatalf("expected 3 namespaces, got %d", len(namespaces))
 		}
+
 		expected := []string{"ns-a", "ns-b", "ns-c"}
 		for i, ns := range expected {
 			if namespaces[i] != ns {
@@ -52,15 +63,19 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 	})
 
 	t.Run("join same namespace to multiple projects", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.JoinProject("ns-a", "proj-1")
 		cache.JoinProject("ns-a", "proj-2")
 
 		projects := cache.GetProjects("ns-a")
 		slices.Sort(projects)
+
 		if len(projects) != 2 {
 			t.Fatalf("expected 2 projects, got %d", len(projects))
 		}
+
 		expected := []string{"proj-1", "proj-2"}
 		for i, p := range expected {
 			if projects[i] != p {
@@ -70,6 +85,8 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 	})
 
 	t.Run("duplicate join is idempotent", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.JoinProject("ns-a", "proj-1")
 		cache.JoinProject("ns-a", "proj-1")
@@ -87,7 +104,10 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 }
 
 func TestSafeNsCache_LeaveProject(t *testing.T) {
+	t.Parallel()
 	t.Run("leave removes namespace from project", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.JoinProject("ns-a", "proj-1")
 		cache.LeaveProject("ns-a", "proj-1")
@@ -104,6 +124,8 @@ func TestSafeNsCache_LeaveProject(t *testing.T) {
 	})
 
 	t.Run("leave non-existent membership is safe", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		// Should not panic
 		cache.LeaveProject("ns-a", "proj-1")
@@ -115,6 +137,8 @@ func TestSafeNsCache_LeaveProject(t *testing.T) {
 	})
 
 	t.Run("leave only removes specified pair", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.JoinProject("ns-a", "proj-1")
 		cache.JoinProject("ns-a", "proj-2")
@@ -137,7 +161,10 @@ func TestSafeNsCache_LeaveProject(t *testing.T) {
 }
 
 func TestSafeNsCache_TrustSource(t *testing.T) {
+	t.Parallel()
 	t.Run("trust adds source for project", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.TrustSource("source-ns", "proj-1")
 
@@ -148,15 +175,19 @@ func TestSafeNsCache_TrustSource(t *testing.T) {
 	})
 
 	t.Run("trust multiple sources for same project", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.TrustSource("source-ns-1", "proj-1")
 		cache.TrustSource("source-ns-2", "proj-1")
 
 		sources := cache.GetSources("proj-1")
 		slices.Sort(sources)
+
 		if len(sources) != 2 {
 			t.Fatalf("expected 2 sources, got %d", len(sources))
 		}
+
 		expected := []string{"source-ns-1", "source-ns-2"}
 		for i, s := range expected {
 			if sources[i] != s {
@@ -166,6 +197,8 @@ func TestSafeNsCache_TrustSource(t *testing.T) {
 	})
 
 	t.Run("duplicate trust is idempotent", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.TrustSource("source-ns", "proj-1")
 		cache.TrustSource("source-ns", "proj-1")
@@ -178,7 +211,10 @@ func TestSafeNsCache_TrustSource(t *testing.T) {
 }
 
 func TestSafeNsCache_UnTrustSource(t *testing.T) {
+	t.Parallel()
 	t.Run("untrust removes source for project", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.TrustSource("source-ns", "proj-1")
 		cache.UnTrustSource("source-ns", "proj-1")
@@ -190,12 +226,16 @@ func TestSafeNsCache_UnTrustSource(t *testing.T) {
 	})
 
 	t.Run("untrust non-existent source is safe", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		// Should not panic
 		cache.UnTrustSource("source-ns", "proj-1")
 	})
 
 	t.Run("untrust only removes specified source-project pair", func(t *testing.T) {
+		t.Parallel()
+
 		cache := newTestCache()
 		cache.TrustSource("source-ns", "proj-1")
 		cache.TrustSource("source-ns", "proj-2")
@@ -215,29 +255,40 @@ func TestSafeNsCache_UnTrustSource(t *testing.T) {
 }
 
 func TestSafeNsCache_GetProjects_UnknownNamespace(t *testing.T) {
+	t.Parallel()
+
 	cache := newTestCache()
+
 	projects := cache.GetProjects("unknown-ns")
 	if projects == nil {
 		t.Error("expected non-nil empty slice, got nil")
 	}
+
 	if len(projects) != 0 {
 		t.Errorf("expected 0 projects for unknown namespace, got %v", projects)
 	}
 }
 
 func TestSafeNsCache_GetNamespaces_UnknownProject(t *testing.T) {
+	t.Parallel()
+
 	cache := newTestCache()
+
 	namespaces := cache.GetNamespaces("unknown-proj")
 	if namespaces == nil {
 		t.Error("expected non-nil empty slice, got nil")
 	}
+
 	if len(namespaces) != 0 {
 		t.Errorf("expected 0 namespaces for unknown project, got %v", namespaces)
 	}
 }
 
 func TestSafeNsCache_GetSources_UnknownProject(t *testing.T) {
+	t.Parallel()
+
 	cache := newTestCache()
+
 	sources := cache.GetSources("unknown-proj")
 	if len(sources) != 0 {
 		t.Errorf("expected 0 sources for unknown project, got %v", sources)
@@ -245,9 +296,14 @@ func TestSafeNsCache_GetSources_UnknownProject(t *testing.T) {
 }
 
 func TestSafeNsCache_ConcurrentAccess(t *testing.T) {
+	t.Parallel()
+
 	cache := newTestCache()
-	const goroutines = 50
-	const operations = 100
+
+	const (
+		goroutines = 50
+		operations = 100
+	)
 
 	var wg sync.WaitGroup
 	wg.Add(goroutines)
@@ -255,6 +311,7 @@ func TestSafeNsCache_ConcurrentAccess(t *testing.T) {
 	for i := range goroutines {
 		go func(id int) {
 			defer wg.Done()
+
 			ns := "ns-" + string(rune('a'+id%10))
 			proj := "proj-" + string(rune('0'+id%5))
 

@@ -36,9 +36,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
-// NamespaceReconciler reconciles a Namespace object
+// NamespaceReconciler reconciles a Namespace object.
 type NamespaceReconciler struct {
 	client.Client
+
 	Scheme *runtime.Scheme
 	// mu serializes all reconciliations to prevent lost AppProject updates.
 	// Each reconcile performs a read-modify-write cycle (read cache → update
@@ -51,6 +52,8 @@ type NamespaceReconciler struct {
 	mu sync.Mutex
 }
 
+// SafeNsCache keeps, under a lock, which namespaces belong to which AppProjects
+// and which namespaces may hold each AppProject's Applications.
 type SafeNsCache struct {
 	lock       sync.RWMutex
 	projects   map[string]nameset.Nameset[string]
@@ -60,7 +63,7 @@ type SafeNsCache struct {
 	initErr    error
 }
 
-// Trust given source in the given project.
+// TrustSource lets namespace ns hold Applications of project proj.
 func (c *SafeNsCache) TrustSource(ns, proj string) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
@@ -72,10 +75,11 @@ func (c *SafeNsCache) TrustSource(ns, proj string) {
 	c.sources[ns].Add(proj)
 }
 
-// UnTrust given source in the given project.
+// UnTrustSource stops namespace ns from holding Applications of project proj.
 func (c *SafeNsCache) UnTrustSource(ns, proj string) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
+
 	if nset, ok := c.sources[ns]; ok {
 		nset.Remove(proj)
 	}
@@ -100,7 +104,7 @@ func (c *SafeNsCache) JoinProject(ns, proj string) {
 }
 
 // LeaveProject will remove given namespace from given project.
-// It will update both upward and downward edges in AppProjectNameset and NamespaceNameset
+// It will update both upward and downward edges in AppProjectNameset and NamespaceNameset.
 func (c *SafeNsCache) LeaveProject(ns, proj string) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
@@ -108,6 +112,7 @@ func (c *SafeNsCache) LeaveProject(ns, proj string) {
 	if nset, ok := c.projects[ns]; ok {
 		nset.Remove(proj)
 	}
+
 	if nset, ok := c.namespaces[proj]; ok {
 		nset.Remove(ns)
 	}
@@ -119,13 +124,13 @@ func (c *SafeNsCache) GetProjects(ns string) []string {
 	c.lock.RLock()
 	defer c.lock.RUnlock()
 
-	r := make([]string, 0, c.projects[ns].Len())
+	result := make([]string, 0, c.projects[ns].Len())
 
 	for k := range c.projects[ns].All() {
-		r = append(r, k)
+		result = append(result, k)
 	}
 
-	return r
+	return result
 }
 
 // GetNamespaces will return namespaces for given AppProject name. It creates a copy
@@ -134,12 +139,12 @@ func (c *SafeNsCache) GetNamespaces(proj string) []string {
 	c.lock.RLock()
 	defer c.lock.RUnlock()
 
-	r := make([]string, 0, c.namespaces[proj].Len())
+	result := make([]string, 0, c.namespaces[proj].Len())
 	for k := range c.namespaces[proj].All() {
-		r = append(r, k)
+		result = append(result, k)
 	}
 
-	return r
+	return result
 }
 
 // GetSources will return sources for given AppProject name. It creates a copy
@@ -148,18 +153,20 @@ func (c *SafeNsCache) GetSources(proj string) []string {
 	c.lock.RLock()
 	defer c.lock.RUnlock()
 
-	r := make([]string, 0, len(c.sources))
+	result := make([]string, 0, len(c.sources))
 
 	for k, v := range c.sources {
 		if v.Contains(proj) {
-			r = append(r, k)
+			result = append(result, k)
 		}
 	}
 
-	return r
+	return result
 }
 
-func (c *SafeNsCache) InitOrPass(r *NamespaceReconciler, ctx context.Context) error {
+// InitOrPass fills the cache from the AppProjects in UserArgocdNS on its first
+// call and returns the result of that first call on every later one.
+func (c *SafeNsCache) InitOrPass(ctx context.Context, r *NamespaceReconciler) error {
 	c.initOnce.Do(func() {
 		c.lock.Lock()
 		defer c.lock.Unlock()
@@ -170,10 +177,12 @@ func (c *SafeNsCache) InitOrPass(r *NamespaceReconciler, ctx context.Context) er
 		c.projects = make(map[string]nameset.Nameset[string])
 		c.sources = make(map[string]nameset.Nameset[string])
 
-		if err := r.List(ctx, appProjList,
+		err := r.List(ctx, appProjList,
 			&client.ListOptions{Namespace: UserArgocdNS},
-		); err != nil {
+		)
+		if err != nil {
 			c.initErr = err
+
 			return
 		}
 
@@ -187,14 +196,17 @@ func (c *SafeNsCache) InitOrPass(r *NamespaceReconciler, ctx context.Context) er
 				if _, ok := c.projects[dest.Namespace]; !ok {
 					c.projects[dest.Namespace] = nameset.New[string]()
 				}
+
 				if _, ok := c.namespaces[apItem.Name]; !ok {
 					c.namespaces[apItem.Name] = nameset.New[string]()
 				}
+
 				c.projects[dest.Namespace].Add(apItem.Name)
 				c.namespaces[apItem.Name].Add(dest.Namespace)
 			}
 		}
 	})
+
 	return c.initErr
 }
 
@@ -203,11 +215,9 @@ func (c *SafeNsCache) InitOrPass(r *NamespaceReconciler, ctx context.Context) er
 //+kubebuilder:rbac:groups=core,resources=namespaces/finalizers,verbs=update
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
-// move the current state of the cluster closer to the desired state.
-// TODO(user): Modify the Reconcile function to compare the state specified by
-// the Namespace object against the actual cluster state, and then
-// perform operations to make the cluster state reflect the state specified by
-// the user.
+// move the current state of the cluster closer to the desired state. It reads
+// the namespace's project and source labels into NamespaceCache and updates the
+// AppProjects that the namespace joined or left.
 //
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.10.0/pkg/reconcile
@@ -218,27 +228,18 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	logger := log.FromContext(ctx)
 	logger.Info("reconciling namespace", "namespace", req.NamespacedName)
 
-	if err := NamespaceCache.InitOrPass(r, ctx); err != nil {
+	err := NamespaceCache.InitOrPass(ctx, r)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
 
 	ns := &corev1.Namespace{}
 
 	// First Fetch Phase
-	if err := r.Get(ctx, req.NamespacedName, ns); err != nil {
+	err = r.Get(ctx, req.NamespacedName, ns)
+	if err != nil {
 		if errors.IsNotFound(err) {
-			logger.Info("namespace not found. ignoring since object must be deleted", "namespace", req.NamespacedName)
-
-			oldTeams := NamespaceCache.GetProjects(req.Name)
-			if len(oldTeams) > 0 {
-				for _, t := range oldTeams {
-					if err := r.reconcileAppProject(ctx, logger, t); err != nil {
-						logger.Error(err, "failed to reconcile appproject for not found resource error recovery", "name", t)
-						continue
-					}
-					logger.Info("successfully reconciled appproject for not found resource error recovery", "name", t)
-				}
-			}
+			r.reconcileDeletedNamespace(ctx, logger, req)
 
 			// Request object not found, could have been deleted after reconcile request.
 			// Owned objects are automatically garbage collected. For additional cleanup logic use finalizers.
@@ -248,55 +249,13 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 		// Error reading the object - requeue the request.
 		logger.Error(err, "failed to get namespace resource, requeuing the request", "namespace", req.NamespacedName)
-		return ctrl.Result{}, err
+
+		return ctrl.Result{}, fmt.Errorf("get namespace %s: %w", req.Name, err)
 	}
 
-	// current namespace is trusted by the teams that are mentioned in the laebl.
-	sourcesToAdd := labelToProjects(
-		ns.GetLabels()[SourceLabel],
-	)
+	syncNamespaceSources(logger, req.Name, ns.GetLabels()[SourceLabel])
 
-	currentSources := NamespaceCache.GetSources(req.Name)
-
-	for _, s := range currentSources {
-		if !sourcesToAdd.Contains(s) {
-			logger.Info("namespace cannot contain applications belongs to project", "namespace", req.Name, "project", s)
-			NamespaceCache.UnTrustSource(req.Name, s)
-		} else {
-			sourcesToAdd.Remove(s)
-			logger.Info("namespace can contain applications belongs to project", "namespace", req.Name, "project", s)
-			NamespaceCache.TrustSource(req.Name, s)
-		}
-	}
-
-	for s := range sourcesToAdd.All() {
-		logger.Info("namespace can contain applications belongs to project", "namespace", req.Name, "source", s)
-		NamespaceCache.TrustSource(req.Name, s)
-	}
-
-	// current namespace can be used by these argocd projects to deploy resources.
-	projectsToAdd := labelToProjects(
-		ns.GetLabels()[ProjectsLabel],
-	)
-	projectsToRemove := make([]string, 0)
-	currentProjects := NamespaceCache.GetProjects(req.Name)
-
-	for _, t := range currentProjects {
-		if !projectsToAdd.Contains(t) {
-			projectsToRemove = append(projectsToRemove, t)
-			logger.Info("removing namespace from project destinations", "namespace", req.Name, "project", t)
-			NamespaceCache.LeaveProject(req.Name, t)
-		} else {
-			projectsToAdd.Remove(t)
-			logger.Info("adding namespace to project destinations", "namespace", req.Name, "project", t)
-			NamespaceCache.JoinProject(req.Name, t)
-		}
-	}
-
-	for t := range projectsToAdd.All() {
-		logger.Info("adding namespace to project destinations", "namespace", req.Name, "project", t)
-		NamespaceCache.JoinProject(req.Name, t)
-	}
+	projectsToAdd, projectsToRemove := syncNamespaceProjects(logger, req.Name, ns.GetLabels()[ProjectsLabel])
 
 	var reconciliationErrors []error
 
@@ -305,7 +264,8 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	for t := range projectsToAdd.All() {
 		logger.Info("reconciling (by adding) project/team", "name", t)
 
-		if err := r.reconcileAppProject(ctx, logger, t); err != nil {
+		err := r.reconcileAppProject(ctx, logger, t)
+		if err != nil {
 			logger.Error(err, "error while reconciling project", "name", t)
 			reconciliationErrors = append(reconciliationErrors, err)
 		}
@@ -316,7 +276,8 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	for _, t := range projectsToRemove {
 		logger.Info("reconciling (by removing) project/team", "name", t)
 
-		if err := r.reconcileAppProject(ctx, logger, t); err != nil {
+		err := r.reconcileAppProject(ctx, logger, t)
+		if err != nil {
 			logger.Error(err, "error while reconciling project", "name", t)
 			reconciliationErrors = append(reconciliationErrors, err)
 		}
@@ -327,9 +288,86 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *NamespaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	err := ctrl.NewControllerManagedBy(mgr).
 		For(&corev1.Namespace{}).
 		Complete(r)
+	if err != nil {
+		return fmt.Errorf("set up namespace controller: %w", err)
+	}
+
+	return nil
+}
+
+// reconcileDeletedNamespace reconciles the AppProjects that the deleted
+// namespace was a destination of. It logs errors and does not return them.
+func (r *NamespaceReconciler) reconcileDeletedNamespace(ctx context.Context, logger logr.Logger, req ctrl.Request) {
+	logger.Info("namespace not found. ignoring since object must be deleted", "namespace", req.NamespacedName)
+
+	oldTeams := NamespaceCache.GetProjects(req.Name)
+	for _, t := range oldTeams {
+		err := r.reconcileAppProject(ctx, logger, t)
+		if err != nil {
+			logger.Error(err, "failed to reconcile appproject for not found resource error recovery", "name", t)
+
+			continue
+		}
+
+		logger.Info("successfully reconciled appproject for not found resource error recovery", "name", t)
+	}
+}
+
+// syncNamespaceSources updates NamespaceCache so that the namespace is trusted
+// by exactly the projects named in its source label.
+func syncNamespaceSources(logger logr.Logger, namespace, label string) {
+	// current namespace is trusted by the teams that are mentioned in the laebl.
+	sourcesToAdd := labelToProjects(label)
+
+	currentSources := NamespaceCache.GetSources(namespace)
+
+	for _, source := range currentSources {
+		if !sourcesToAdd.Contains(source) {
+			logger.Info("namespace cannot contain applications belongs to project", "namespace", namespace, "project", source)
+			NamespaceCache.UnTrustSource(namespace, source)
+		} else {
+			sourcesToAdd.Remove(source)
+			logger.Info("namespace can contain applications belongs to project", "namespace", namespace, "project", source)
+			NamespaceCache.TrustSource(namespace, source)
+		}
+	}
+
+	for source := range sourcesToAdd.All() {
+		logger.Info("namespace can contain applications belongs to project", "namespace", namespace, "source", source)
+		NamespaceCache.TrustSource(namespace, source)
+	}
+}
+
+// syncNamespaceProjects updates NamespaceCache so that the namespace is a
+// destination of exactly the projects named in its projects label. It returns
+// the projects the namespace joined and the projects it left.
+func syncNamespaceProjects(logger logr.Logger, namespace, label string) (nameset.Nameset[string], []string) {
+	// current namespace can be used by these argocd projects to deploy resources.
+	projectsToAdd := labelToProjects(label)
+	projectsToRemove := make([]string, 0)
+	currentProjects := NamespaceCache.GetProjects(namespace)
+
+	for _, t := range currentProjects {
+		if !projectsToAdd.Contains(t) {
+			projectsToRemove = append(projectsToRemove, t)
+			logger.Info("removing namespace from project destinations", "namespace", namespace, "project", t)
+			NamespaceCache.LeaveProject(namespace, t)
+		} else {
+			projectsToAdd.Remove(t)
+			logger.Info("adding namespace to project destinations", "namespace", namespace, "project", t)
+			NamespaceCache.JoinProject(namespace, t)
+		}
+	}
+
+	for t := range projectsToAdd.All() {
+		logger.Info("adding namespace to project destinations", "namespace", namespace, "project", t)
+		NamespaceCache.JoinProject(namespace, t)
+	}
+
+	return projectsToAdd, projectsToRemove
 }
 
 // reconcileAppProject create an argocd project and change the current argocd project to be compatible with it.
@@ -339,18 +377,43 @@ func (r *NamespaceReconciler) reconcileAppProject(ctx context.Context, logger lo
 
 	// Check if AppProject does not exist and create a new one
 	found := &argov1alpha1.AppProject{}
-	if err := r.Get(ctx, types.NamespacedName{Name: team, Namespace: UserArgocdNS}, found); err != nil {
+
+	err := r.Get(ctx, types.NamespacedName{Name: team, Namespace: UserArgocdNS}, found)
+	if err != nil {
 		if errors.IsNotFound(err) {
 			logger.Info("AppProject not found, skipping update (will be created by ArgocdUser)", "AppProject", team)
+
 			return nil
-		} else {
-			return fmt.Errorf("error getting AppProject: %w", err)
 		}
+
+		return fmt.Errorf("error getting AppProject: %w", err)
 	}
 
 	// If AppProject already exist, check if it is deeply equal with desrired state on destinations and source namespaces
 	// Patch only these fields; see ArgocdUserReconciler.reconcileAppProject.
 	base := found.DeepCopy()
+	needsUpdate := syncAppProjectNamespaces(logger, team, found, appProj)
+
+	// Only update if something changed
+	if needsUpdate {
+		logger.Info("Updating AppProject", "AppProject", team)
+
+		err := r.Patch(ctx, found, client.MergeFrom(base))
+		if err != nil {
+			logger.Error(err, "Failed to update AppProject", "AppProject", team)
+
+			return fmt.Errorf("patch AppProject %s: %w", team, err)
+		}
+	} else {
+		logger.Info("AppProject is up to date, no changes needed", "AppProject", team)
+	}
+
+	return nil
+}
+
+// syncAppProjectNamespaces copies the destinations and source namespaces of
+// appProj into found when they differ, and reports whether it changed found.
+func syncAppProjectNamespaces(logger logr.Logger, team string, found, appProj *argov1alpha1.AppProject) bool {
 	needsUpdate := false
 
 	var bothEmpty bool
@@ -369,36 +432,26 @@ func (r *NamespaceReconciler) reconcileAppProject(ctx context.Context, logger lo
 	// Then check with reflect.DeepEqual
 	if !bothEmpty && !reflect.DeepEqual(appProj.Spec.SourceNamespaces, found.Spec.SourceNamespaces) {
 		logger.Info("Found AppProject SourceNamespaces is not equal to desired one, doing the upgrade", "AppProject", team)
-		logger.Info("SourceNamespaces differ", "existing", found.Spec.SourceNamespaces, "desired", appProj.Spec.SourceNamespaces)
+		logger.Info("SourceNamespaces differ",
+			"existing", found.Spec.SourceNamespaces, "desired", appProj.Spec.SourceNamespaces)
 		found.Spec.SourceNamespaces = appProj.Spec.SourceNamespaces
 		needsUpdate = true
 	}
 
-	// Only update if something changed
-	if needsUpdate {
-		logger.Info("Updating AppProject", "AppProject", team)
-		if err := r.Patch(ctx, found, client.MergeFrom(base)); err != nil {
-			logger.Error(err, "Failed to update AppProject", "AppProject", team)
-			return err
-		}
-	} else {
-		logger.Info("AppProject is up to date, no changes needed", "AppProject", team)
-	}
-
-	return nil
+	return needsUpdate
 }
 
 // labelToProjects will convert period separated label value to actual nameset.
-func labelToProjects(l string) nameset.Nameset[string] {
+func labelToProjects(label string) nameset.Nameset[string] {
 	result := nameset.New[string]()
 
-	if l == "" {
+	if label == "" {
 		return result
 	}
 
-	for s := range strings.SplitSeq(l, ".") {
-		if s != "" {
-			result.Add(s)
+	for project := range strings.SplitSeq(label, ".") {
+		if project != "" {
+			result.Add(project)
 		}
 	}
 
