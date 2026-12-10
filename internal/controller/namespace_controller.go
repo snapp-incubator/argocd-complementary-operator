@@ -21,6 +21,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -118,37 +119,67 @@ func (c *SafeNsCache) LeaveProject(ns, proj string) {
 	}
 }
 
-// GetProjects will return projects for given Namespace name. It creates a copy
-// from current name-set.
+// ForgetNamespace removes the namespace from every project it was a destination
+// of and from every project whose Applications it could hold. It returns those
+// projects, sorted, so the caller can update their AppProjects.
+func (c *SafeNsCache) ForgetNamespace(ns string) []string {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	affected := nameset.New[string]()
+
+	if projs, ok := c.projects[ns]; ok {
+		for proj := range projs.All() {
+			affected.Add(proj)
+
+			if nset, ok := c.namespaces[proj]; ok {
+				nset.Remove(ns)
+			}
+		}
+
+		delete(c.projects, ns)
+	}
+
+	if projs, ok := c.sources[ns]; ok {
+		for proj := range projs.All() {
+			affected.Add(proj)
+		}
+
+		delete(c.sources, ns)
+	}
+
+	return slices.Sorted(affected.All())
+}
+
+// GetProjects returns a sorted copy of the projects the given namespace is a
+// destination of.
 func (c *SafeNsCache) GetProjects(ns string) []string {
 	c.lock.RLock()
 	defer c.lock.RUnlock()
 
-	result := make([]string, 0, c.projects[ns].Len())
-
-	for k := range c.projects[ns].All() {
-		result = append(result, k)
+	if c.projects[ns].Len() == 0 {
+		return []string{}
 	}
 
-	return result
+	return slices.Sorted(c.projects[ns].All())
 }
 
-// GetNamespaces will return namespaces for given AppProject name. It creates a copy
-// from current name-set.
+// GetNamespaces returns a sorted copy of the destination namespaces of the
+// given AppProject. The order is fixed so that the AppProject destinations
+// compare equal from one reconcile to the next.
 func (c *SafeNsCache) GetNamespaces(proj string) []string {
 	c.lock.RLock()
 	defer c.lock.RUnlock()
 
-	result := make([]string, 0, c.namespaces[proj].Len())
-	for k := range c.namespaces[proj].All() {
-		result = append(result, k)
+	if c.namespaces[proj].Len() == 0 {
+		return []string{}
 	}
 
-	return result
+	return slices.Sorted(c.namespaces[proj].All())
 }
 
-// GetSources will return sources for given AppProject name. It creates a copy
-// from current name-set.
+// GetSources returns a sorted copy of the namespaces that may hold
+// Applications of the given AppProject.
 func (c *SafeNsCache) GetSources(proj string) []string {
 	c.lock.RLock()
 	defer c.lock.RUnlock()
@@ -160,6 +191,8 @@ func (c *SafeNsCache) GetSources(proj string) []string {
 			result = append(result, k)
 		}
 	}
+
+	slices.Sort(result)
 
 	return result
 }
@@ -239,7 +272,7 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	err = r.Get(ctx, req.NamespacedName, ns)
 	if err != nil {
 		if errors.IsNotFound(err) {
-			r.reconcileDeletedNamespace(ctx, logger, req)
+			r.reconcileDeletedNamespace(ctx, logger, req.Name)
 
 			// Request object not found, could have been deleted after reconcile request.
 			// Owned objects are automatically garbage collected. For additional cleanup logic use finalizers.
@@ -251,6 +284,14 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		logger.Error(err, "failed to get namespace resource, requeuing the request", "namespace", req.NamespacedName)
 
 		return ctrl.Result{}, fmt.Errorf("get namespace %s: %w", req.Name, err)
+	}
+
+	// A namespace in deletion cannot take new resources, so it leaves its
+	// projects now rather than when the API server finally removes it.
+	if !ns.DeletionTimestamp.IsZero() {
+		r.reconcileDeletedNamespace(ctx, logger, req.Name)
+
+		return ctrl.Result{}, nil
 	}
 
 	syncNamespaceSources(logger, req.Name, ns.GetLabels()[SourceLabel])
@@ -298,12 +339,13 @@ func (r *NamespaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// reconcileDeletedNamespace reconciles the AppProjects that the deleted
-// namespace was a destination of. It logs errors and does not return them.
-func (r *NamespaceReconciler) reconcileDeletedNamespace(ctx context.Context, logger logr.Logger, req ctrl.Request) {
-	logger.Info("namespace not found. ignoring since object must be deleted", "namespace", req.NamespacedName)
+// reconcileDeletedNamespace removes a deleted (or deleting) namespace from
+// NamespaceCache and reconciles the AppProjects it was a destination or a
+// source of, so that they drop it. It logs errors and does not return them.
+func (r *NamespaceReconciler) reconcileDeletedNamespace(ctx context.Context, logger logr.Logger, namespace string) {
+	logger.Info("namespace is deleted, removing it from its projects", "namespace", namespace)
 
-	oldTeams := NamespaceCache.GetProjects(req.Name)
+	oldTeams := NamespaceCache.ForgetNamespace(namespace)
 	for _, t := range oldTeams {
 		err := r.reconcileAppProject(ctx, logger, t)
 		if err != nil {

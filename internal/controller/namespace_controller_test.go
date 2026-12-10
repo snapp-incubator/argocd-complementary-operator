@@ -17,6 +17,8 @@ limitations under the License.
 package controller_test
 
 import (
+	"time"
+
 	argov1alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -203,6 +205,28 @@ var _ = Describe("Namespace controller", func() {
 				g.Expect(testAuAppProj.Spec.Destinations).To(HaveLen(1))
 				g.Expect(testAuAppProj.Spec.Destinations[0].Namespace).To(Equal(testNS.Name))
 			}, timeout, interval).Should(Succeed())
+
+			By("Deleting the namespace removes it from both appprojects")
+			// envtest runs no namespace controller, so the namespace stays in
+			// Terminating: this checks that a deleting namespace leaves its projects.
+			Expect(k8sClient.Delete(ctx, testNS)).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, testAuAppProjLookup, testAuAppProj)).To(Succeed())
+				g.Expect(testAuAppProj.Spec.Destinations).To(BeEmpty())
+				g.Expect(k8sClient.Get(ctx, cloudyAppProjLookup, cloudyAppProj)).To(Succeed())
+				g.Expect(cloudyAppProj.Spec.Destinations).To(BeEmpty())
+			}, timeout, interval).Should(Succeed())
+
+			By("Reconciling the ArgocdUser does not bring the deleted namespace back")
+			Expect(k8sClient.Get(ctx, lookup, au)).Should(Succeed())
+			au.Spec.Admin.Users = []string{"user-c1"}
+			Expect(k8sClient.Update(ctx, au)).Should(Succeed())
+
+			Consistently(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, cloudyAppProjLookup, cloudyAppProj)).To(Succeed())
+				g.Expect(cloudyAppProj.Spec.Destinations).To(BeEmpty())
+			}, 2*time.Second, interval).Should(Succeed())
 		})
 	})
 })
