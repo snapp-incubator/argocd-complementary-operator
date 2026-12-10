@@ -68,7 +68,7 @@ metadata:
     argocd.snappcloud.io/appproj: team-a.team-b  # Projects team-a and team-b can deploy here
 ```
 
-Which means ArgoCD projects `team-a` and `team-b` can deploy resources into namespace `my-app-namespace`. Also, there are some cases in which you want to create ArgoCD applications by submitting them from the CLI instead of using the UI. For these cases, you can use [`ApplicationSet`](https://argo-cd.readthedocs.io/en/stable/user-guide/application-set/), or you can use your team namespace.
+Which means ArgoCD projects `team-a` and `team-b` can deploy resources into namespace `my-app-namespace`. When the namespace is deleted, or its deletion starts, the operator removes it from the destinations and source namespaces of these projects. Also, there are some cases in which you want to create ArgoCD applications by submitting them from the CLI instead of using the UI. For these cases, you can use [`ApplicationSet`](https://argo-cd.readthedocs.io/en/stable/user-guide/application-set/), or you can use your team namespace.
 
 To allow creating ArgoCD Applications in a namespace (instead of `user-argocd`):
 

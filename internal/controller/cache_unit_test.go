@@ -8,6 +8,15 @@ import (
 	"github.com/snapp-incubator/argocd-complementary-operator/pkg/nameset"
 )
 
+const (
+	cacheNsA   = "ns-a"
+	cacheNsB   = "ns-b"
+	cacheNsC   = "ns-c"
+	cacheProj1 = "proj-1"
+	cacheProj2 = "proj-2"
+	cacheProj3 = "proj-3"
+)
+
 func newTestCache() *SafeNsCache {
 	return &SafeNsCache{
 		projects:   make(map[string]nameset.Nameset[string]),
@@ -26,15 +35,15 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.JoinProject("ns-a", "proj-1")
+		cache.JoinProject(cacheNsA, cacheProj1)
 
-		projects := cache.GetProjects("ns-a")
-		if len(projects) != 1 || projects[0] != "proj-1" {
+		projects := cache.GetProjects(cacheNsA)
+		if len(projects) != 1 || projects[0] != cacheProj1 {
 			t.Errorf("expected projects [proj-1], got %v", projects)
 		}
 
-		namespaces := cache.GetNamespaces("proj-1")
-		if len(namespaces) != 1 || namespaces[0] != "ns-a" {
+		namespaces := cache.GetNamespaces(cacheProj1)
+		if len(namespaces) != 1 || namespaces[0] != cacheNsA {
 			t.Errorf("expected namespaces [ns-a], got %v", namespaces)
 		}
 	})
@@ -43,18 +52,18 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.JoinProject("ns-a", "proj-1")
-		cache.JoinProject("ns-b", "proj-1")
-		cache.JoinProject("ns-c", "proj-1")
+		cache.JoinProject(cacheNsA, cacheProj1)
+		cache.JoinProject(cacheNsB, cacheProj1)
+		cache.JoinProject(cacheNsC, cacheProj1)
 
-		namespaces := cache.GetNamespaces("proj-1")
+		namespaces := cache.GetNamespaces(cacheProj1)
 		slices.Sort(namespaces)
 
 		if len(namespaces) != 3 {
 			t.Fatalf("expected 3 namespaces, got %d", len(namespaces))
 		}
 
-		expected := []string{"ns-a", "ns-b", "ns-c"}
+		expected := []string{cacheNsA, cacheNsB, cacheNsC}
 		for i, ns := range expected {
 			if namespaces[i] != ns {
 				t.Errorf("index %d: expected %q, got %q", i, ns, namespaces[i])
@@ -66,17 +75,17 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.JoinProject("ns-a", "proj-1")
-		cache.JoinProject("ns-a", "proj-2")
+		cache.JoinProject(cacheNsA, cacheProj1)
+		cache.JoinProject(cacheNsA, cacheProj2)
 
-		projects := cache.GetProjects("ns-a")
+		projects := cache.GetProjects(cacheNsA)
 		slices.Sort(projects)
 
 		if len(projects) != 2 {
 			t.Fatalf("expected 2 projects, got %d", len(projects))
 		}
 
-		expected := []string{"proj-1", "proj-2"}
+		expected := []string{cacheProj1, cacheProj2}
 		for i, p := range expected {
 			if projects[i] != p {
 				t.Errorf("index %d: expected %q, got %q", i, p, projects[i])
@@ -88,15 +97,15 @@ func TestSafeNsCache_JoinProject(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.JoinProject("ns-a", "proj-1")
-		cache.JoinProject("ns-a", "proj-1")
+		cache.JoinProject(cacheNsA, cacheProj1)
+		cache.JoinProject(cacheNsA, cacheProj1)
 
-		projects := cache.GetProjects("ns-a")
+		projects := cache.GetProjects(cacheNsA)
 		if len(projects) != 1 {
 			t.Errorf("expected 1 project after duplicate join, got %d", len(projects))
 		}
 
-		namespaces := cache.GetNamespaces("proj-1")
+		namespaces := cache.GetNamespaces(cacheProj1)
 		if len(namespaces) != 1 {
 			t.Errorf("expected 1 namespace after duplicate join, got %d", len(namespaces))
 		}
@@ -109,15 +118,15 @@ func TestSafeNsCache_LeaveProject(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.JoinProject("ns-a", "proj-1")
-		cache.LeaveProject("ns-a", "proj-1")
+		cache.JoinProject(cacheNsA, cacheProj1)
+		cache.LeaveProject(cacheNsA, cacheProj1)
 
-		projects := cache.GetProjects("ns-a")
+		projects := cache.GetProjects(cacheNsA)
 		if len(projects) != 0 {
 			t.Errorf("expected 0 projects after leave, got %v", projects)
 		}
 
-		namespaces := cache.GetNamespaces("proj-1")
+		namespaces := cache.GetNamespaces(cacheProj1)
 		if len(namespaces) != 0 {
 			t.Errorf("expected 0 namespaces after leave, got %v", namespaces)
 		}
@@ -128,9 +137,9 @@ func TestSafeNsCache_LeaveProject(t *testing.T) {
 
 		cache := newTestCache()
 		// Should not panic
-		cache.LeaveProject("ns-a", "proj-1")
+		cache.LeaveProject(cacheNsA, cacheProj1)
 
-		projects := cache.GetProjects("ns-a")
+		projects := cache.GetProjects(cacheNsA)
 		if len(projects) != 0 {
 			t.Errorf("expected 0 projects, got %v", projects)
 		}
@@ -140,24 +149,102 @@ func TestSafeNsCache_LeaveProject(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.JoinProject("ns-a", "proj-1")
-		cache.JoinProject("ns-a", "proj-2")
-		cache.JoinProject("ns-b", "proj-1")
+		cache.JoinProject(cacheNsA, cacheProj1)
+		cache.JoinProject(cacheNsA, cacheProj2)
+		cache.JoinProject(cacheNsB, cacheProj1)
 
-		cache.LeaveProject("ns-a", "proj-1")
+		cache.LeaveProject(cacheNsA, cacheProj1)
 
 		// ns-a should still be in proj-2
-		projects := cache.GetProjects("ns-a")
-		if len(projects) != 1 || projects[0] != "proj-2" {
+		projects := cache.GetProjects(cacheNsA)
+		if len(projects) != 1 || projects[0] != cacheProj2 {
 			t.Errorf("expected [proj-2], got %v", projects)
 		}
 
 		// proj-1 should still have ns-b
-		namespaces := cache.GetNamespaces("proj-1")
-		if len(namespaces) != 1 || namespaces[0] != "ns-b" {
+		namespaces := cache.GetNamespaces(cacheProj1)
+		if len(namespaces) != 1 || namespaces[0] != cacheNsB {
 			t.Errorf("expected [ns-b], got %v", namespaces)
 		}
 	})
+}
+
+func TestSafeNsCache_ForgetNamespace(t *testing.T) {
+	t.Parallel()
+
+	t.Run("forget removes the namespace from every project and source", func(t *testing.T) {
+		t.Parallel()
+
+		cache := newTestCache()
+		cache.JoinProject(cacheNsA, cacheProj2)
+		cache.JoinProject(cacheNsA, cacheProj1)
+		cache.JoinProject(cacheNsB, cacheProj1)
+		cache.TrustSource(cacheNsA, cacheProj3)
+		cache.TrustSource(cacheNsB, cacheProj3)
+
+		affected := cache.ForgetNamespace(cacheNsA)
+		if !slices.Equal(affected, []string{cacheProj1, cacheProj2, cacheProj3}) {
+			t.Errorf("expected [proj-1 proj-2 proj-3], got %v", affected)
+		}
+
+		if projects := cache.GetProjects(cacheNsA); len(projects) != 0 {
+			t.Errorf("expected no projects for ns-a, got %v", projects)
+		}
+
+		if namespaces := cache.GetNamespaces(cacheProj1); !slices.Equal(namespaces, []string{cacheNsB}) {
+			t.Errorf("expected [ns-b] in proj-1, got %v", namespaces)
+		}
+
+		if namespaces := cache.GetNamespaces(cacheProj2); len(namespaces) != 0 {
+			t.Errorf("expected no namespaces in proj-2, got %v", namespaces)
+		}
+
+		if sources := cache.GetSources(cacheProj3); !slices.Equal(sources, []string{cacheNsB}) {
+			t.Errorf("expected [ns-b] as proj-3 sources, got %v", sources)
+		}
+	})
+
+	t.Run("forget an unknown namespace is safe", func(t *testing.T) {
+		t.Parallel()
+
+		cache := newTestCache()
+
+		if affected := cache.ForgetNamespace(cacheNsA); len(affected) != 0 {
+			t.Errorf("expected no affected projects, got %v", affected)
+		}
+	})
+}
+
+func TestSafeNsCache_GettersAreSorted(t *testing.T) {
+	t.Parallel()
+
+	cache := newTestCache()
+
+	for _, ns := range []string{"ns-d", cacheNsB, "ns-e", cacheNsA, cacheNsC} {
+		cache.JoinProject(ns, cacheProj1)
+		cache.TrustSource(ns, cacheProj1)
+	}
+
+	for _, proj := range []string{cacheProj3, cacheProj2} {
+		cache.JoinProject(cacheNsA, proj)
+	}
+
+	want := []string{cacheNsA, cacheNsB, cacheNsC, "ns-d", "ns-e"}
+
+	// Map iteration order changes from call to call, so a few calls catch an unsorted result.
+	for range 20 {
+		if got := cache.GetNamespaces(cacheProj1); !slices.Equal(got, want) {
+			t.Fatalf("GetNamespaces: expected %v, got %v", want, got)
+		}
+
+		if got := cache.GetSources(cacheProj1); !slices.Equal(got, want) {
+			t.Fatalf("GetSources: expected %v, got %v", want, got)
+		}
+
+		if got := cache.GetProjects(cacheNsA); !slices.Equal(got, []string{cacheProj1, cacheProj2, cacheProj3}) {
+			t.Fatalf("GetProjects: expected [proj-1 proj-2 proj-3], got %v", got)
+		}
+	}
 }
 
 func TestSafeNsCache_TrustSource(t *testing.T) {
@@ -166,9 +253,9 @@ func TestSafeNsCache_TrustSource(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.TrustSource("source-ns", "proj-1")
+		cache.TrustSource("source-ns", cacheProj1)
 
-		sources := cache.GetSources("proj-1")
+		sources := cache.GetSources(cacheProj1)
 		if len(sources) != 1 || sources[0] != "source-ns" {
 			t.Errorf("expected sources [source-ns], got %v", sources)
 		}
@@ -178,10 +265,10 @@ func TestSafeNsCache_TrustSource(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.TrustSource("source-ns-1", "proj-1")
-		cache.TrustSource("source-ns-2", "proj-1")
+		cache.TrustSource("source-ns-1", cacheProj1)
+		cache.TrustSource("source-ns-2", cacheProj1)
 
-		sources := cache.GetSources("proj-1")
+		sources := cache.GetSources(cacheProj1)
 		slices.Sort(sources)
 
 		if len(sources) != 2 {
@@ -200,10 +287,10 @@ func TestSafeNsCache_TrustSource(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.TrustSource("source-ns", "proj-1")
-		cache.TrustSource("source-ns", "proj-1")
+		cache.TrustSource("source-ns", cacheProj1)
+		cache.TrustSource("source-ns", cacheProj1)
 
-		sources := cache.GetSources("proj-1")
+		sources := cache.GetSources(cacheProj1)
 		if len(sources) != 1 {
 			t.Errorf("expected 1 source after duplicate trust, got %d", len(sources))
 		}
@@ -216,10 +303,10 @@ func TestSafeNsCache_UnTrustSource(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.TrustSource("source-ns", "proj-1")
-		cache.UnTrustSource("source-ns", "proj-1")
+		cache.TrustSource("source-ns", cacheProj1)
+		cache.UnTrustSource("source-ns", cacheProj1)
 
-		sources := cache.GetSources("proj-1")
+		sources := cache.GetSources(cacheProj1)
 		if len(sources) != 0 {
 			t.Errorf("expected 0 sources after untrust, got %v", sources)
 		}
@@ -230,24 +317,24 @@ func TestSafeNsCache_UnTrustSource(t *testing.T) {
 
 		cache := newTestCache()
 		// Should not panic
-		cache.UnTrustSource("source-ns", "proj-1")
+		cache.UnTrustSource("source-ns", cacheProj1)
 	})
 
 	t.Run("untrust only removes specified source-project pair", func(t *testing.T) {
 		t.Parallel()
 
 		cache := newTestCache()
-		cache.TrustSource("source-ns", "proj-1")
-		cache.TrustSource("source-ns", "proj-2")
+		cache.TrustSource("source-ns", cacheProj1)
+		cache.TrustSource("source-ns", cacheProj2)
 
-		cache.UnTrustSource("source-ns", "proj-1")
+		cache.UnTrustSource("source-ns", cacheProj1)
 
-		sources1 := cache.GetSources("proj-1")
+		sources1 := cache.GetSources(cacheProj1)
 		if len(sources1) != 0 {
 			t.Errorf("expected 0 sources for proj-1, got %v", sources1)
 		}
 
-		sources2 := cache.GetSources("proj-2")
+		sources2 := cache.GetSources(cacheProj2)
 		if len(sources2) != 1 || sources2[0] != "source-ns" {
 			t.Errorf("expected [source-ns] for proj-2, got %v", sources2)
 		}
@@ -323,6 +410,7 @@ func TestSafeNsCache_ConcurrentAccess(t *testing.T) {
 				cache.GetSources(proj)
 				cache.LeaveProject(ns, proj)
 				cache.UnTrustSource(ns, proj)
+				cache.ForgetNamespace(ns)
 			}
 		}(i)
 	}
